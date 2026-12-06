@@ -5,7 +5,7 @@
         "name": "Geofencing",
         "state_attributes": {
           "tado_mode": {
-            "name": "Tadomodus"
+            "name": "Tado_modus"
           },
           "presence_locked": {
             "name": "Aanwezigheid vergrendeld"
@@ -36,7 +36,7 @@
             "name": "Doeltijd"
           },
           "target_temperature": {
-            "name": "Streeftemperatuur"
+            "name": "Doeltemperatuur"
           },
           "current_temperature": {
             "name": "Huidige temperatuur"
@@ -59,10 +59,10 @@
         "name": "Verbinding",
         "state_attributes": {
           "device_serial": {
-            "name": "Serienummer apparaat"
+            "name": "Apparaat Serienummer"
           },
           "device_type": {
-            "name": "Type apparaat"
+            "name": "Apparaat Type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -71,7 +71,7 @@
             "name": "Laatst gezien"
           },
           "offline_minutes": {
-            "name": "Offline minuten"
+            "name": "Offline (minuten)"
           },
           "recommendation": {
             "name": "Aanbeveling"
@@ -82,10 +82,10 @@
         "name": "Verbinding{device_suffix}",
         "state_attributes": {
           "device_serial": {
-            "name": "Serienummer apparaat"
+            "name": "Apparaat Serienummer"
           },
           "device_type": {
-            "name": "Type apparaat"
+            "name": "Apparaat Type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -94,7 +94,7 @@
             "name": "Laatst gezien"
           },
           "offline_minutes": {
-            "name": "Offline minuten"
+            "name": "Offline (minuten)"
           },
           "recommendation": {
             "name": "Aanbeveling"
@@ -102,19 +102,19 @@
         }
       },
       "power": {
-        "name": "Voeding"
+        "name": "Vermogen"
       },
       "homekit_connected": {
         "name": "HomeKit",
         "state_attributes": {
           "last_connected": {
-            "name": "Laatste verbinding"
+            "name": "Laatst verbonden"
           },
           "last_disconnected": {
             "name": "Laatst losgekoppeld"
           },
           "reconnect_count": {
-            "name": "Aantal heraansluitingen"
+            "name": "Aantal herverbindingen"
           },
           "uptime": {
             "name": "Uptime"
@@ -130,7 +130,7 @@
         "name": "Alle schema’s hervatten"
       },
       "refresh_schedule": {
-        "name": "Schema vernieuwen"
+        "name": "Schema verversen"
       },
       "boost": {
         "name": "Boost"
@@ -139,7 +139,7 @@
         "name": "Slimme boost"
       },
       "refresh_zone_capabilities": {
-        "name": "Zonemogelijkheden vernieuwen"
+        "name": "Zonemogelijkheden verversen"
       }
     },
     "calendar": {
@@ -215,13 +215,13 @@
         "name": "Luchtvochtigheid"
       },
       "heating_power": {
-        "name": "Verwarming"
+        "name": "Verwarmingsvermogen"
       },
       "ac_power": {
         "name": "AC"
       },
       "boiler_flow_temp": {
-        "name": "Aanvoertemp. van de ketel"
+        "name": "Aanvoertemperatuur van de ketel"
       },
       "target": {
         "name": "Doel",
@@ -273,10 +273,10 @@
         "name": "Batterij",
         "state_attributes": {
           "device_serial": {
-            "name": "Serienummer apparaat"
+            "name": "Apparaat Serienummer"
           },
           "device_type": {
-            "name": "Type apparaat"
+            "name": "Apparaat Type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -285,7 +285,7 @@
             "name": "Verbindingsstatus"
           },
           "connection_timestamp": {
-            "name": "Tijdstempel verbinding"
+            "name": "Verbinding Tijdstempel"
           },
           "recommendation": {
             "name": "Aanbeveling"
@@ -296,10 +296,10 @@
         "name": "Batterij{device_suffix}",
         "state_attributes": {
           "device_serial": {
-            "name": "Serienummer apparaat"
+            "name": "Apparaat Serienummer"
           },
           "device_type": {
-            "name": "Type apparaat"
+            "name": "Apparaat Type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -308,7 +308,7 @@
             "name": "Verbindingsstatus"
           },
           "connection_timestamp": {
-            "name": "Tijdstempel verbinding"
+            "name": "Verbinding Tijdstempel"
           },
           "recommendation": {
             "name": "Aanbeveling"
@@ -386,7 +386,7 @@
         "name": "API-status",
         "state_attributes": {
           "remaining_calls": {
-            "name": "Resterende aanroepen"
+            "name": "Resterend aantal aanroepen"
           },
           "total_calls": {
             "name": "Totaal aantal aanroepen"
@@ -609,13 +609,13 @@
         }
       },
       "preheat_advisor": {
-        "name": "Voorverwarmadviseur",
+        "name": "Voorverwarmingsadviseur",
         "state_attributes": {
           "current_temperature": {
             "name": "Huidige temperatuur"
           },
           "target_temperature": {
-            "name": "Streeftemperatuur"
+            "name": "Doeltemperatuur"
           },
           "target_time": {
             "name": "Doeltijd"
@@ -704,7 +704,7 @@
             "name": "Huidige temperatuur"
           },
           "target_temp": {
-            "name": "Streeftemperatuur"
+            "name": "Doeltemperatuur"
           },
           "cycle_count": {
             "name": "Aantal cycli"
@@ -1066,7 +1066,7 @@
         }
       },
       "overlay_mode": {
-        "name": "Duur van de overschrijving",
+        "name": "Duur van de overschrijvingsmodus",
         "state": {
           "tado_mode": "Tot de volgende automatische wijziging",
           "manual": "Totdat u het schema hervat",
@@ -1133,7 +1133,7 @@
             "name": "Serienummer"
           },
           "device_type": {
-            "name": "Type apparaat"
+            "name": "Apparaat Type"
           },
           "zone": {
             "name": "Zone"
@@ -1169,7 +1169,7 @@
       "fields": {
         "temperature": {
           "name": "Temperatuur",
-          "description": "Streeftemperatuur in graden Celsius."
+          "description": "Doeltemperatuur in graden Celsius."
         },
         "time_period": {
           "name": "Tijdsperiode",
@@ -1191,7 +1191,7 @@
         },
         "temperature": {
           "name": "Temperatuur",
-          "description": "Streeftemperatuur in graden Celsius (optioneel, voor zonneboilersystemen)."
+          "description": "Doeltemperatuur in graden Celsius (optioneel, voor zonneboilersystemen)."
         }
       }
     },
@@ -1228,7 +1228,7 @@
       "description": "Laat de LED van een Tado-apparaat knipperen om het te identificeren.",
       "fields": {
         "device_serial": {
-          "name": "Serienummer apparaat",
+          "name": "Apparaat Serienummer",
           "description": "Het korte serienummer van het apparaat (bijvoorbeeld VA1234567890)."
         }
       }
@@ -1247,7 +1247,7 @@
         },
         "temperature": {
           "name": "Temperatuur",
-          "description": "Streeftemperatuur bij afwezigheid (alleen voor de handmatige modus)."
+          "description": "Doeltemperatuur bij afwezigheid (alleen voor de handmatige modus)."
         },
         "comfort_level": {
           "name": "Comfortniveau",
@@ -1267,7 +1267,7 @@
     },
     "activate_climate_open_window": {
       "name": "Open raam klimaat activeren (Auto-Assist)",
-      "description": "Bevestig een open raam dat Tado al heeft gedetecteerd, net als wanneer u op het pictogram in de Tado-app tikt. Dit werkt alleen als de ingebouwde detectie van Tado een open raam heeft gesignaleerd. Gebruik in plaats daarvan 'Open raam-modus klimaat instellen' om de open raam-modus via externe sensoren te activeren."
+      "description": "Bevestig een open raam dat Tado al heeft gedetecteerd, net als wanneer u op het pictogram in de Tado-app tikt. Dit werkt alleen als de ingebouwde detectie van Tado een open raam heeft gesignaleerd. Indien u dit op basis van externe open raam-sensoren wilt instellen dient u in plaats hiervan 'Open raam-modus klimaat instellen' te gebruiken."
     },
     "deactivate_climate_open_window": {
       "name": "Open raam klimaat deactiveren",
@@ -1289,11 +1289,11 @@
     },
     "set_climate_schedule_temperature": {
       "name": "Klimaatschematemperatuur instellen",
-      "description": "Stel de streeftemperatuur van een zone in via een automatisering, zoals een vakantiekalender, zonder dat Smart Valve Control dit als een handmatige overschrijving beschouwt. Smart Valve Control blijft naar deze streeftemperatuur toewerken en hervat uw normale schema bij de volgende blokwisseling.",
+      "description": "Stel de doeltemperatuur van een zone in via een automatisering, zoals een vakantiekalender, zonder dat Smart Valve Control dit als een handmatige overschrijving beschouwt. Smart Valve Control blijft naar deze doeltemperatuur toewerken en hervat uw normale schema bij de volgende blokwisseling.",
       "fields": {
         "temperature": {
           "name": "Temperatuur",
-          "description": "Streeftemperatuur in graden Celsius."
+          "description": "Doeltemperatuur in graden Celsius."
         },
         "overlay": {
           "name": "Type overlay",
@@ -1311,7 +1311,7 @@
       "fields": {
         "data": {
           "name": "Te vernieuwen gegevens",
-          "description": "Welke gegevens moeten nu worden opgehaald: aanwezigheid van mobiele apparaten, aanwezigheid thuis (thuis/afwezig) of zonestatus (temperatuur, streefwaarde, modus). De aanwezigheid van mobiele apparaten en de aanwezigheid thuis worden genegeerd als die functie is uitgeschakeld."
+          "description": "Welke gegevens nu moeten worden opgehaald: aanwezigheid van mobiele apparaten, aanwezigheid thuis (thuis/afwezig) of zonestatus (temperatuur, streefwaarde, modus). De aanwezigheid van mobiele apparaten en de aanwezigheid thuis worden genegeerd als die functie is uitgeschakeld."
         }
       }
     },
@@ -1354,8 +1354,8 @@
     "mold_risk_window_type": {
       "options": {
         "single_pane": "Enkel glas (U=5,0 W/m²K)",
-        "double_pane": "Dubbele beglazing (U=2,7 W/m²K)",
-        "triple_pane": "Driedubbele beglazing (U=1,0 W/m²K)",
+        "double_pane": "Dubbel glas (U=2,7 W/m²K)",
+        "triple_pane": "Triple glas (U=1,0 W/m²K)",
         "passive_house": "Passiefhuis (U=0,8 W/m²K)"
       }
     },
@@ -1744,14 +1744,14 @@
           "overlay_section": {
             "name": "Handmatige temperatuuroverschrijving",
             "data": {
-              "overlay_mode": "Overschrijfgedrag",
+              "overlay_mode": "Overschrijvingsmodus",
               "timer_duration": "Timerduur (minuten)",
               "write_route": "Stuur wijzigingen via"
             },
             "data_description": {
               "overlay_mode": "Hoe lang een temperatuurwijziging vanuit Home Assistant (inclusief service-aanroepen) van kracht blijft voordat het schema van Tado wordt hervat. Wijzigingen in de Tado-app worden hierdoor niet beïnvloed. Wis dit veld om de instelling Duur van de overschrijving van de Tado CE-hub te gebruiken.",
-              "timer_duration": "Duur van de timer wanneer Overschrijfgedrag op Timer staat (15 minuten tot 12 uur). Wis dit veld om de instelling Overschrijf-timer van de hub te gebruiken.",
-              "write_route": "Automatisch gebruikt HomeKit wanneer het overschrijfgedrag hierboven 'Totdat u het schema hervat' is, en de Tado-cloud voor Timer en 'Tot de volgende automatische wijziging'. Kies Tado-cloud als het display van een wandthermostaat de wijzigingen vanuit Home Assistant niet toont. Wijzigingen via de cloud kosten API-aanroepen; temperatuurmetingen komen nog steeds uit HomeKit."
+              "timer_duration": "Duur van de timer wanneer de overschrijvingsmodus op Timer staat (15 minuten tot 12 uur). Wis dit veld om de instelling Overschrijf-timer van de hub te gebruiken.",
+              "write_route": "Automatisch gebruikt HomeKit wanneer de overschrijvingsmodus hierboven 'Totdat u het schema hervat' is, en de Tado-cloud voor Timer en 'Tot de volgende automatische wijziging'. Kies Tado-cloud als het display van een wandthermostaat de wijzigingen vanuit Home Assistant niet toont. Wijzigingen via de cloud kosten API-aanroepen; temperatuurmetingen komen nog steeds uit HomeKit."
             }
           },
           "temperature_section": {
@@ -1763,10 +1763,10 @@
               "display_temp_source": "Uitleesbron (HomeKit of cloud)"
             },
             "data_description": {
-              "min_temp": "Minimaal toegestane streeftemperatuur (5-25 °C)",
-              "max_temp": "Maximaal toegestane streeftemperatuur (15-30 °C)",
+              "min_temp": "Minimaal toegestane doeltemperatuur (5-25 °C)",
+              "max_temp": "Maximaal toegestane doeltemperatuur (15-30 °C)",
               "surface_temp_offset": "Correctie die wordt opgeteld bij de schatting van Tado CE van de oppervlaktetemperatuur van de muur in deze zone, voor schimmelrisico (-5 tot +5 °C). Als uw muren kouder aanvoelen dan geschat, gebruikt u een negatieve waarde.",
-              "display_temp_source": "Waar de kamertemperatuur, streeftemperatuur en aan/uit-status van deze zone vandaan komen wanneer HomeKit is verbonden. Automatisch gebruikt HomeKit zolang de waarde actueel is, en anders de Tado-cloud. HomeKit geeft de voorkeur aan de lokale waarde maar valt toch terug. Cloud gebruikt altijd de waarde van Tado. Een externe temperatuursensor voor deze zone heeft voorrang voor de kamertemperatuur."
+              "display_temp_source": "Waar de kamertemperatuur, doeltemperatuur en aan/uit-status van deze zone vandaan komen wanneer HomeKit is verbonden. Automatisch wordt HomeKit gebruikt zolang de waarde actueel is, en anders de Tado-cloud. HomeKit geeft de voorkeur aan de lokale waarde maar valt toch terug. Cloud gebruikt altijd de waarde van Tado. Een externe temperatuursensor voor deze zone heeft voorrang voor de kamertemperatuur."
             }
           }
         }
@@ -1787,7 +1787,7 @@
               "heating_circuit_enabled": "Regeling van het verwarmingscircuit"
             },
             "data_description": {
-              "home_state_sync_enabled": "Synchroniseer de algemene aanwezigheid in uw woning (Thuis/Afwezig). Ongeveer 1 API-aanroep per vernieuwing. Het vernieuwingsinterval kan worden ingesteld onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
+              "home_state_sync_enabled": "Synchroniseer de totale aanwezigheid in uw woning (Thuis/Afwezig). Ongeveer 1 API-aanroep per vernieuwing. Het vernieuwingsinterval kan worden ingesteld onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
               "weather_enabled": "Buitentemperatuur en zonnestralingsintensiteit van Tado. Ongeveer 1 API-aanroep per vernieuwing. Het vernieuwingsinterval kan worden ingesteld onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
               "mobile_devices_enabled": "Volg de locatie van elke telefoon voor aanwezigheid per apparaat. Locaties worden ongeveer eens per uur vernieuwd (elke 4 uur met het gratis Tado-quotum). Voor snellere updates schakelt u dit in, slaat u op en schakelt u daarna Frequente mobiele synchronisatie in onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
               "schedule_calendar_enabled": "Bekijk uw Tado-verwarmingsschema’s als agenda-items in HA",
@@ -1809,7 +1809,7 @@
           },
           "smart_automations": {
             "name": "Slimme automatiseringen",
-            "description": "Verbeteringen aan Tado CE, die bovenop de eigen besturing van Tado zijn toegevoegd.",
+            "description": "Verbeteringen door Tado CE, die bovenop de eigen besturing van Tado zijn toegevoegd.",
             "data": {
               "smart_comfort_enabled": "Smart Comfort",
               "thermal_analytics_enabled": "Thermische analyse",
@@ -1896,7 +1896,7 @@
               "smart_actions_debounce_seconds": "Wacht bij het slepen van de temperatuurschuifregelaar zo lang voordat de eindwaarde wordt verzonden (0–10 s, standaard 3, 0 = direct verzenden)",
               "device_sync_delay_seconds": "Hoe lang er wordt gewacht tussen opeenvolgende wijzigingen die naar hetzelfde apparaat worden gestuurd (zoals kinderslot of temperatuuroffset). Verhoog dit als snelle wijzigingen niet allemaal doorkomen (0,5–5 s, standaard 1).",
               "mobile_devices_frequent_sync": "Vernieuw de apparaatlocaties bij elke polling in plaats van alleen bij de volledige synchronisatie (ongeveer elk uur). Ongeveer 1 API-aanroep per keer.",
-              "hot_water_timer_duration": "Standaardduur wanneer u warm water aanzet zonder een timer op te geven (1–720 min, standaard 60)",
+              "hot_water_timer_duration": "Standaardtimer wanneer u warm water aanzet zonder een timer op te geven (1–720 min, standaard 60)",
               "presence_min_refresh_minutes": "De kortste wachttijd tussen controles van de aanwezigheid in de woning (1–60 min, standaard 5). Controles gebeuren alleen wanneer Tado CE pollt, dus de werkelijke tussentijd kan langer zijn, en met HomeKit aan is die nooit korter dan Cloudgegevens vernieuwen. Elke controle kost 1 API-aanroep.",
               "weather_min_refresh_minutes": "De kortste wachttijd tussen weergegevens-opvragingen (15–120 min, standaard 30). Het weer van Tado wordt ongeveer elk uur bijgewerkt, en opvragingen gebeuren alleen wanneer Tado CE pollt. Elke opvraging kost 1 API-aanroep.",
               "mobile_devices_min_refresh_minutes": "De kortste wachttijd tussen opvragingen van de locaties van mobiele apparaten wanneer Frequente mobiele synchronisatie aan staat (1–60 min, standaard 5). Elke opvraging kost 1 API-aanroep voor alle apparaten."
@@ -1946,14 +1946,14 @@
               "wc_curve_k": "Buiging van de curve"
             },
             "data_description": {
-              "wc_slope": "Hoe sterk de aanvoertemperatuur verandert met de buitentemperatuur (0,3–3,0). Bij temperaturen onder uw ontwerpbuitentemperatuur is de aanvoer altijd gelijk aan de maximale aanvoer, ongeacht de helling. Als het warmer is dan die temperatuur, zorgt een steilere helling voor een lagere aanvoertemperatuur. Kamercompensatie kan de aanvoer toch verlagen wanneer de kamers die verwarmen warmer zijn dan hun streeftemperatuur. Dit wordt alleen gebruikt wanneer de hierboven ingestelde verwarmingssysteeminstelling ‘Aangepast’ is en de vorm van de verwarmingscurve ‘Rechte lijn’ is; anders wordt het berekend op basis van uw waarden voor maximale/minimale aanvoertemperatuur, uitschakeltemperatuur verwarming en ontwerpbuitentemperatuur, of genegeerd wanneer ‘Gebogen’ is gekozen.",
-              "wc_design_outdoor_temp": "De koudste temperatuur die u in uw gebied verwacht (-30 tot 10°C)",
+              "wc_slope": "Hoe sterk de aanvoertemperatuur verandert met de buitentemperatuur (0,3–3,0). Bij temperaturen onder uw ontwerpbuitentemperatuur is de aanvoer altijd gelijk aan de maximale aanvoer, ongeacht de helling. Als het warmer is dan die temperatuur, zorgt een steilere helling voor een lagere aanvoertemperatuur. Kamercompensatie kan de aanvoer toch verlagen wanneer de kamers die verwarmen warmer zijn dan hun doeltemperatuur. Dit wordt alleen gebruikt wanneer de hierboven ingestelde verwarmingssysteeminstelling ‘Aangepast’ is en de vorm van de verwarmingscurve ‘Rechte lijn’ is; anders wordt het berekend op basis van uw waarden voor maximale/minimale aanvoertemperatuur, uitschakeltemperatuur verwarming en ontwerpbuitentemperatuur, of genegeerd wanneer ‘Gebogen’ is gekozen.",
+              "wc_design_outdoor_temp": "De koudste buitentemperatuur die u in uw gebied verwacht (-30 tot 10°C)",
               "wc_max_flow_temp": "De hoogste aanvoertemperatuur die uw ketel bij de laagste buitentemperatuur mag bereiken (30–80 °C). Deze waarde wordt gebruikt voor de automatische hellingsberekening, tenzij de hierboven ingestelde waarde „Aangepast” is.",
               "wc_min_flow_temp": "Laagste aanvoertemperatuur, wordt ook gebruikt wanneer de verwarming wordt uitgeschakeld (30–60 °C). Wordt gebruikt voor de automatische hellingsberekening, tenzij de hierboven ingestelde waarde ‘Aangepast’ is.",
               "wc_shutoff_temp": "Bij en boven deze buitentemperatuur stuurt Tado CE de minimale aanvoertemperatuur in plaats van de verwarmingscurve te volgen (5–30 °C)",
               "wc_smoothing_method": "Hoe buitentemperatuurmetingen worden gemiddeld om plotselinge veranderingen te voorkomen",
               "wc_smoothing_window": "Over hoe lang de buitentemperatuur wordt gemiddeld (15–1440 min)",
-              "wc_room_compensation_factor": "Aantal graden aanvoertemperatuur dat erbij komt per graad dat de verwarmingszones onder de streeftemperatuur zitten, of eraf gaat per graad erboven. 3,0 betekent dat 1 °C tekort 3 °C extra aanvoertemperatuur geeft (1,0–5,0)",
+              "wc_room_compensation_factor": "Aantal graden aanvoertemperatuur dat erbij komt per graad dat de verwarmingszones onder de doeltemperatuur zitten, of eraf gaat per graad erboven. 3,0 betekent dat 1 °C tekort 3 °C extra aanvoertemperatuur geeft (1,0–5,0)",
               "wc_step_size": "Rond de aanvoertemperatuur af op deze stapgrootte. Grotere stappen betekenen minder aanpassingen aan de ketel (0,5–2,0 °C)",
               "wc_hysteresis": "Stuur alleen een nieuwe aanvoertemperatuur door als deze meer dan dit verschil (0,5–3,0 °C) vertoont ten opzichte van de vorige waarde.",
               "wc_heating_system_preset": "Alleen ‘Aangepast’ brengt op dit moment verandering: hiermee kunt u uw eigen helling instellen, die echter wordt genegeerd wanneer de vorm van de verwarmingscurve is ingesteld op ‘Gebogen’. De drie verwarmingstypen gedragen zich op dezelfde manier en berekenen de helling op basis van de velden Maximale aanvoertemperatuur, Minimale aanvoertemperatuur, Uitschakeltemperatuur verwarming en Ontwerpbuitentemperatuur hieronder.",
@@ -1968,7 +1968,7 @@
               "comfort_heat_vulnerable_group": "Waarschuwingen voor hitte en kou voor kwetsbare bewoners"
             },
             "data_description": {
-              "comfort_heat_vulnerable_group": "Voor woningen met ouderen, baby's of zieke bewoners. Hittewaarschuwingen verschijnen één risiconiveau eerder, en de koudewaarschuwing voor een kamer met verwarming uit gaat ook af wanneer een kamer onder 16 °C komt, ongeacht de streeftemperatuur. Standaard uitgeschakeld."
+              "comfort_heat_vulnerable_group": "Voor woningen met ouderen, baby's of zieke bewoners. Hittewaarschuwingen verschijnen één risiconiveau eerder, en de koudewaarschuwing voor een kamer met verwarming uit gaat ook af wanneer een kamer onder 16 °C komt, ongeacht de doeltemperatuur. Standaard uitgeschakeld."
             }
           },
           "external_data_sources": {
@@ -1999,7 +1999,7 @@
         }
       },
       "wc_bridge_prompt": {
-        "description": "Weerscompensatie heeft de Internet Bridge nodig om de aanvoertemperatuur van de ketel uit te lezen en in te stellen. Zonder bridge kan het niet worden ingeschakeld.",
+        "description": "Weerscompensatie heeft de Internet Bridge nodig om de aanvoertemperatuur van de ketel uit te lezen en in te stellen. Zonder bridge kan dit niet worden ingeschakeld.",
         "title": "Weerscompensatie",
         "data": {
           "also_enable_bridge": "Schakel ook de Internet Bridge in"
