@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Basque (Euskara) translations for the setup, reauthentication and reconfiguration flows.
+- Basque (Euskara) translations for the integration options.
 
 
 ## [5.0.0-beta.2] - 2026-11-28
