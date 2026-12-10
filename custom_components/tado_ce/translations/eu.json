@@ -76,5 +76,387 @@
       "authorization_failed": "Ezin izan da baimena eman. Saiatu berriro hasieratik.",
       "rate_limited": "Tado-ren zerbitzariek eskaera kopurua mugatu dute aldi baterako. Itxaron minutu batzuk eta saiatu berriro."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Tado CE-ren aukerak",
+        "description": "Aukeratu zer aldatu nahi duzun.",
+        "menu_options": {
+          "general_settings": "Ezarpen orokorrak",
+          "advanced_settings": "Ezarpen aurreratuak",
+          "zone_config": "Zonen konfigurazioa",
+          "reset_to_defaults": "Berrezarri balio lehenetsiak"
+        }
+      },
+      "general_settings": {
+        "title": "Ezarpen orokorrak",
+        "description": "Aktibatu edo desaktibatu eginbideak. Eginbide gehienak desaktibatuta daude hasieran. Internet Bridge-a edo Tokiko kontrola (HomeKit) aktibatzean, xehetasun gehiago eskatuko zaizkizu, eta Konpentsazio meteorologikoak Internet Bridge-a behar du. Doikuntza finak egiteko, erabili Ezarpen aurreratuak.",
+        "sections": {
+          "tado_features": {
+            "name": "Tado-ren eginbideak",
+            "description": "Tado-k berez onartzen dituen eginbideak. Aktibatu Home Assistant-en ikusi nahi dituzunak.",
+            "data": {
+              "home_state_sync_enabled": "Etxeko presentzia (Etxean/Kanpoan)",
+              "weather_enabled": "Eguraldi-datuak",
+              "mobile_devices_enabled": "Gailu mugikorren jarraipena",
+              "schedule_calendar_enabled": "Ordutegien egutegia",
+              "offset_enabled": "Gailuen tenperatura-desplazamenduak",
+              "heating_circuit_enabled": "Berokuntza-zirkuituaren kontrola"
+            },
+            "data_description": {
+              "home_state_sync_enabled": "Sinkronizatu etxearen presentzia orokorra (Etxean/Kanpoan). Eguneratze bakoitzean API dei bat, gutxi gorabehera. Eguneratze-tartea Ezarpen aurreratuak → Galdeketa, atzerapenak eta balio lehenetsiak atalean konfigura daiteke.",
+              "weather_enabled": "Kanpo-tenperatura eta eguzki-intentsitatea, Tado-k emanak. Eguneratze bakoitzean API dei bat, gutxi gorabehera. Eguneratze-tartea Ezarpen aurreratuak → Galdeketa, atzerapenak eta balio lehenetsiak atalean konfigura daiteke.",
+              "mobile_devices_enabled": "Egin telefono bakoitzaren kokapenaren jarraipena, gailu bakoitzeko presentzia ezagutzeko. Kokapenak orduan behin eguneratzen dira, gutxi gorabehera (4 orduz behin Tado-ren doako kuotarekin). Eguneratze azkarragoak nahi badituzu, aktibatu aukera hau, gorde eta, ondoren, aktibatu Mugikorrak maiz sinkronizatzea Ezarpen aurreratuak → Galdeketa, atzerapenak eta balio lehenetsiak atalean.",
+              "schedule_calendar_enabled": "Ikusi zure Tado berokuntza-ordutegiak HA-ko egutegiko sarrera gisa",
+              "offset_enabled": "Erakutsi Tado aplikazioko tenperatura-kalibrazioaren desplazamendua klimatizazio-entitateetan. Sinkronizazio oso bakoitzean (orduan behin, gutxi gorabehera) API dei bat kostatzen du berokuntza- edo aire girotuko zona bakoitzeko, eta, horrez gain, beste dei bat zona bat berriro irakurtzeko, gehienez 30 minutuz behin.",
+              "heating_circuit_enabled": "Esleitu berokuntza-zona bakoitza galdararen zirkuitu bati, edo utzi zirkuiturik gabe: horrela, haren balbulak irekitzen jarraituko dute hondar-beroa aprobetxatzeko, galdara piztu gabe. Galdara-zirkuituak dituen Bridge bat behar du. Sinkronizazioaren ohiko erritmoan eguneratzen da, ez berehala."
+            }
+          },
+          "hardware_connections": {
+            "name": "Hardware-konexioak",
+            "description": "Zure Tado Internet Bridge-a eta HomeKit-en tokiko konexioa.",
+            "data": {
+              "bridge_enabled": "Internet Bridge",
+              "homekit_enabled": "Tokiko kontrola (HomeKit)"
+            },
+            "data_description": {
+              "bridge_enabled": "Konektatu zure Tado Internet Bridge-arekin galdararen inpultsio-tenperaturaren irakurketak lortzeko (Konpentsazio meteorologikorako beharrezkoa)",
+              "homekit_enabled": "Kontrolatu berokuntza-zonak tokian bertan HomeKit-en bidez, baita Tado hodeia erabilgarri ez dagoenean ere. Aire girotuko eta ur beroko zonek beti hodeia erabiltzen dute."
+            }
+          },
+          "smart_automations": {
+            "name": "Automatizazio adimendunak",
+            "description": "Tado CE-ren hobekuntzak, Tado-ren beraren kontrolaren gainean.",
+            "data": {
+              "smart_comfort_enabled": "Smart Comfort",
+              "thermal_analytics_enabled": "Analisi termikoa",
+              "adaptive_preheat_enabled": "Aurreberotze moldagarria",
+              "wc_enabled": "Konpentsazio meteorologikoa"
+            },
+            "data_description": {
+              "smart_comfort_enabled": "Zona bakoitzerako sentsore hauek gehitzen ditu: ordutegiarekiko desbideratzea, hurrengo ordutegia, aurreberotze-gomendioa eta Smart Comfort helburua. Erosotasunaren, lizun-arriskuaren, kondentsazioaren eta ihintz-puntuaren sentsoreak beti daude aktibatuta.",
+              "thermal_analytics_enabled": "Kontrolatu zein azkar berotzen diren gelak eta nolako errendimendua duen sistemak denboran zehar",
+              "adaptive_preheat_enabled": "Berokuntza aurretik abiarazten du, gela beroa egon dadin ordutegiko blokea hasten denean. Smart Comfort aktibatuta egotea behar du, baita berokuntza-zona bakoitza «Aktiboa» edo «Pasiboa» moduan ezarrita egotea ere Zonen konfigurazioan (lehenetsia «Desaktibatuta» da). Erabili Tado-ren Early Start funtzioaren ordez, eta desaktibatu Early Start zona horietan.",
+              "wc_enabled": "Lehenik Internet Bridge-a aktibatu behar da. Galdararen inpultsio-tenperatura automatikoki doitzen du kanpoko eguraldiaren arabera."
+            }
+          },
+          "advanced": {
+            "name": "Aurreratua",
+            "description": "Zona bakoitzeko konfigurazioa, eta aukerako kontagailu bat, Tado-k aldaketa bat erakutsi arte Tado CE-k zenbat itxaron behar duen doitzen laguntzeko.",
+            "data": {
+              "zone_configuration_enabled": "Zona bakoitzeko konfigurazioa",
+              "write_timing_enabled": "Partekatu idazketa-denborak"
+            },
+            "data_description": {
+              "zone_configuration_enabled": "Zonen konfigurazioa izeneko menu bat gehitzen du, zona bakoitzeko ezarpen hauekin: tenperatura-mugak, sentsoreak, gainidazketaren portaera, bero-igorle mota, erosotasuna eta bistaratzea.",
+              "write_timing_enabled": "Tado-k zuk egindako aldaketa bat erakusteko zenbat denbora behar duen zenbatzen du, denbora-tarteka banatuta, eta HomeKit edo hodeia eta berokuntza, aire girotua edo ur beroa bereizita. Fitxategiak ez du jasotzen izenik, identifikatzailerik, tenperaturarik, ezta aldaketa bakarren ordurik ere; kontaketa hasi zen eguna bakarrik. Home Assistant-en biltegian gordetzen da, eta ez da inora ezer bidaltzen: zuk zeuk argitaratzen duzu fitxategia, eskatzen badizute. Hau desaktibatzean, zenbaketak ezabatu egiten dira."
+            }
+          }
+        }
+      },
+      "advanced_settings": {
+        "title": "Ezarpen aurreratuak",
+        "description": "Doitu aktibatutako eginbideak eta beti aplikatzen diren ezarpenak. Eginbideak aktibatzeko edo desaktibatzeko, joan Ezarpen orokorrak atalera.",
+        "sections": {
+          "smart_comfort": {
+            "name": "Smart Comfort",
+            "data": {
+              "use_feels_like": "Erabili sentipen termikoa",
+              "mold_risk_window_type": "Leiho mota",
+              "smart_comfort_history_days": "Tenperatura-historia (egunak)"
+            },
+            "data_description": {
+              "use_feels_like": "Erabili eguraldi-entitatearen sentipen termikoa kanpoko irakurketa gisa, entitateak ematen duenean. Ez du eraginik tenperatura-sentsore arrunt batekin. Konpentsazio meteorologikoari ere aplikatzen zaio.",
+              "mold_risk_window_type": "Zure leiho mota. Lizun-arriskua kalkulatzeko gainazal-tenperatura nola estimatzen den baldintzatzen du",
+              "smart_comfort_history_days": "Berotze-abiadura estimatzeko zenbat egunetako tenperatura-datu erabili (1–30, lehenetsia: 7)"
+            }
+          },
+          "thermal_analytics": {
+            "name": "Analisi termikoa",
+            "data": {
+              "thermal_analytics_zones": "Analisi termikoko zonak",
+              "heating_cycle_history_days": "Berokuntza-zikloen historia (egunak)",
+              "heating_cycle_min_cycles": "Gutxieneko berokuntza-zikloak",
+              "heating_cycle_inertia_threshold": "Inertzia-atalasea (°C)"
+            },
+            "data_description": {
+              "thermal_analytics_zones": "Aukeratu zein zonatan erakutsi analisi termikoko sentsoreak (utzi hutsik zona guztietarako)",
+              "heating_cycle_history_days": "Zenbat egunetako berokuntza-zikloen datuak gorde (1–30, lehenetsia: 7)",
+              "heating_cycle_min_cycles": "Emaitzak erakutsi aurretik, itxaron hainbeste ziklo osatu arte (1–10, lehenetsia: 3)",
+              "heating_cycle_inertia_threshold": "Berokuntza gelditu ondoren, balio hau baino txikiagoa den tenperatura-aldaketa «egonkortutzat» jotzen da (0,05–0,5°C, lehenetsia: 0,1)"
+            }
+          },
+          "internet_bridge": {
+            "name": "Internet Bridge",
+            "data": {
+              "bridge_serial": "Bridge-aren serie-zenbakia",
+              "bridge_auth_key": "Bridge-aren autentifikazio-kodea"
+            },
+            "data_description": {
+              "bridge_serial": "Zure Bridge-aren azpialdean inprimatuta (IB letrekin hasten da; adibidez, IB0123456789)",
+              "bridge_auth_key": "Zure Bridge-aren eranskailuko 4 digituko kodea (gorde isilpean)"
+            }
+          },
+          "weather_compensation": {
+            "name": "Konpentsazio meteorologikoa",
+            "data": {
+              "wc_heating_system_preset": "Berokuntza-sistema mota",
+              "wc_slope": "Berokuntza-kurbaren malda",
+              "wc_curve_shape": "Berokuntza-kurbaren forma",
+              "wc_curve_k": "Kurbadura",
+              "wc_design_outdoor_temp": "Diseinuko kanpo-tenperatura",
+              "wc_max_flow_temp": "Gehieneko inpultsio-tenperatura",
+              "wc_min_flow_temp": "Gutxieneko inpultsio-tenperatura",
+              "wc_shutoff_temp": "Berokuntza itzaltzeko tenperatura",
+              "wc_smoothing_method": "Tenperatura leuntzeko metodoa",
+              "wc_smoothing_window": "Leuntze-leihoa (minutuak)",
+              "wc_room_compensation_enabled": "Aktibatu gelen konpentsazioa",
+              "wc_room_compensation_factor": "Gelen konpentsazio-faktorea",
+              "wc_step_size": "Inpultsio-tenperaturaren urrats-tamaina",
+              "wc_hysteresis": "Aldaketa-histeresia"
+            },
+            "data_description": {
+              "wc_slope": "Inpultsio-tenperatura kanpo-tenperaturaren arabera zenbat aldatzen den (0,3–3,0). Kanpoan Diseinuko kanpo-tenperatura baino hotzago dagoenean, inpultsioa gehieneko inpultsioa da, malda edozein dela ere. Hori baino beroago dagoenean, zenbat eta malda handiagoa, orduan eta inpultsio txikiagoa. Gelen konpentsazioak, hala ere, jaits dezake, berotzen ari diren gelak beren helburua baino beroago daudenean. Goiko berokuntza-sistemaren aurrezarpena «Pertsonalizatua» denean eta berokuntza-kurbaren forma «Lerro zuzena» denean bakarrik erabiltzen da; bestela, gehieneko eta gutxieneko inpultsioaren, itzaltzearen eta diseinuko kanpo-tenperaturaren balioetatik kalkulatzen da, edo ez da kontuan hartzen «Kurbatua» aukeratzen denean.",
+              "wc_curve_shape": "«Lerro zuzena» da lehenetsia, eta aurrezarpen guztiek hori erabiltzen dute. «Kurbatua» «Pertsonalizatua» berokuntza-sistemarekin bakarrik dabil, eta inpultsio apur bat handiagoa ematen du eguraldi epelarekin; hala ere, Gehieneko inpultsio-tenperatura Diseinuko kanpo-tenperaturan lortzen da, eta gutxienekoa, itzaltze-tenperaturan.",
+              "wc_curve_k": "Kurba zenbat okertzen den «Kurbatua» aukeratzen denean (0,005 eta 0,10 artean). Lehenetsitako 0,02 balioa egokia da erradiadore eta konbektoreetarako; zoru erradiatzailearekin kurba ia ez da okertzen, beraz, kasu horretan «Lerro zuzena» aukerak berdin balio du. Zenbat eta balio handiagoa, orduan eta inpultsio handiagoa eguraldi epelarekin, eta 0,03 ingurutik gora kurbadurak jatorrizko ereduak onartzen duena gainditzen du; beraz, alderatu «Lerro zuzena» aukerarekin gorde aurretik.",
+              "wc_design_outdoor_temp": "Zure inguruan espero duzun tenperaturarik hotzena (-30 eta 10°C artean)",
+              "wc_max_flow_temp": "Kanpo-tenperaturarik hotzenean zure galdarak lortu behar duen inpultsio-tenperaturarik altuena (30–80°C). Maldaren kalkulu automatikoan erabiltzen da, goiko aurrezarpena «Pertsonalizatua» ez bada.",
+              "wc_min_flow_temp": "Inpultsio-tenperaturarik baxuena; berokuntza itzaltzen denean ere erabiltzen da (30–60°C). Maldaren kalkulu automatikoan erabiltzen da, goiko aurrezarpena «Pertsonalizatua» ez bada.",
+              "wc_shutoff_temp": "Kanpo-tenperatura hau edo altuagoa denean, Tado CE-k Gutxieneko inpultsio-tenperatura bidaltzen du, berokuntza-kurbari jarraitu beharrean (5–30°C)",
+              "wc_smoothing_method": "Kanpo-tenperaturaren irakurketen batez bestekoa nola kalkulatzen den, bat-bateko aldaketak saihesteko",
+              "wc_smoothing_window": "Kanpo-tenperaturaren batez bestekoa zenbat denboratan kalkulatu (15–1440 min)",
+              "wc_room_compensation_factor": "Berokuntza-zonak helburutik behera dauden gradu bakoitzeko gehitzen diren inpultsio-tenperaturako graduak, edo gainetik dauden gradu bakoitzeko kentzen direnak. 3,0 balioarekin, 1°C falta denean, 3°C gehitzen zaizkio inpultsioari (1,0–5,0)",
+              "wc_step_size": "Biribildu inpultsio-tenperatura urrats-tamaina honetara. Zenbat eta urrats handiagoak, orduan eta doikuntza gutxiago galdaran (0,5–2,0°C)",
+              "wc_hysteresis": "Bidali inpultsio-tenperatura berria aurrekoarekiko aldea balio hau baino handiagoa denean bakarrik (0,5–3,0°C)",
+              "wc_heating_system_preset": "Oraingoz, «Pertsonalizatua» aukerak bakarrik aldatzen du zerbait: zure malda propioa ezartzeko aukera ematen du, eta malda hori ez da kontuan hartzen berokuntza-kurbaren forma «Kurbatua» denean. Hiru berokuntza motek berdin jokatzen dute, eta malda behean dauden gehieneko eta gutxieneko inpultsioaren, itzaltzearen eta diseinuko kanpo-tenperaturaren eremuetatik kalkulatzen dute.",
+              "wc_room_compensation_enabled": "Igo edo jaitsi inpultsio-tenperatura, une honetan berotzen ari diren zonetako helburu-tenperaturaren eta gelako tenperaturaren arteko batez besteko aldearen arabera, eguraldi-kurbaz gain. Kanpo-tenperatura itzaltze-tenperaturara iristen denean, ez da kontuan hartzen."
+            }
+          },
+          "homekit": {
+            "name": "HomeKit",
+            "data": {
+              "homekit_cloud_sync_minutes": "Hodeiko datuen eguneratzea",
+              "homekit_unpair": "Desparekatu HomeKit",
+              "homekit_repair": "Parekatu berriro (sartu konfigurazio-kodea)"
+            },
+            "data_description": {
+              "homekit_cloud_sync_minutes": "HomeKit konektatuta dagoen bitartean, hodeian programatutako bi kontsultaren arteko itxaronaldirik laburrena (5–120 min, lehenetsia: 30). Hezetasunaren, berokuntza-potentziaren, gainidazketaren egoeraren, eguraldiaren, etxeko presentziaren eta mugikorren kokapenen erritmoa ezartzen du. Tado CE-k gehiago itxaron dezake zure kuota babesteko eta gauez. Tenperatura HomeKit-etik dator, tokian bertan. Balio txikiagoak hodeiko datu freskoagoak ematen ditu, baina API dei gehiago erabiltzen ditu.",
+              "homekit_unpair": "Deskonektatu HomeKit-en tokiko konexioa eta kendu parekatze-kredentzialak",
+              "homekit_repair": "Ireki berriro konfigurazio-kodearen eskaera, parekatzeak huts egin badu edo galdu bada berriro parekatzeko"
+            },
+            "description": "Konexioaren egoera: {homekit_status}"
+          },
+          "polling_api": {
+            "name": "Galdeketa, atzerapenak eta balio lehenetsiak",
+            "data": {
+              "day_start_hour": "Egunaren hasiera-ordua",
+              "night_start_hour": "Gauaren hasiera-ordua",
+              "custom_day_interval": "Eguneko tarte pertsonalizatua (utzi hutsik automatikorako)",
+              "custom_night_interval": "Gaueko tarte pertsonalizatua (utzi hutsik automatikorako)",
+              "refresh_debounce_seconds": "Aldaketa baten ondorengo eguneratze-atzerapena (segundoak)",
+              "api_history_retention_days": "APIaren historia gordetzeko epea (egunak)",
+              "smart_actions_debounce_seconds": "Tenperatura-graduatzailearen atzerapena (segundoak)",
+              "device_sync_delay_seconds": "Gailuen sinkronizazio-atzerapena (segundoak)",
+              "mobile_devices_frequent_sync": "Mugikorrak maiz sinkronizatzea",
+              "hot_water_timer_duration": "Ur beroaren tenporizadorearen balio lehenetsia (minutuak)",
+              "presence_min_refresh_minutes": "Etxeko presentziaren gutxieneko itxaronaldia",
+              "weather_min_refresh_minutes": "Eguraldi-datuen gutxieneko itxaronaldia",
+              "mobile_devices_min_refresh_minutes": "Gailu mugikorren jarraipenaren gutxieneko itxaronaldia"
+            },
+            "data_description": {
+              "day_start_hour": "Eguneko galdeketa noiz hasten den (0–23, lehenetsia: 7). Offset Sync-ek egunez bakarrik idazten ditu zuzenketak; beraz, ordu hori ere bada berriro idazten hasten den ordua. Bi orduak berdinak badira, egun osoa egunezkotzat hartzen da.",
+              "night_start_hour": "Gaueko galdeketa noiz hasten den. Gauez maiztasun txikiagoz egiten da galdeketa (0–23, lehenetsia: 23). Offset Sync-ek zuzenketak eteten ditu ordu honetatik eguna hasi arte.",
+              "custom_day_interval": "Erabili tarte hau eguneko galdeketarako, automatikoaren ordez (1–1440 min). Zure API kuota agortzeko arriskua badago, Tado CE-k hau baino maiztasun txikiagoz egingo du galdeketa, kuota babesteko. Utzi hutsik automatikorako.",
+              "custom_night_interval": "Erabili tarte hau gaueko galdeketarako, automatikoaren ordez (1–1440 min). Zure API kuota agortzeko arriskua badago, Tado CE-k hau baino maiztasun txikiagoz egingo du galdeketa, kuota babesteko. Utzi hutsik automatikorako.",
+              "refresh_debounce_seconds": "Itxaron denbora hau aldaketa baten ondoren, Tado-tik datu berriak eskuratu aurretik (1–60s, lehenetsia: 15)",
+              "api_history_retention_days": "Zenbat egunetako API deien historia gorde erabilera-grafikorako (0–365, lehenetsia: 14, 0 = betiko)",
+              "smart_actions_debounce_seconds": "Tenperatura-graduatzailea arrastatzean, itxaron denbora hau azken balioa bidali aurretik (0–10s, lehenetsia: 3, 0 = berehala bidali)",
+              "device_sync_delay_seconds": "Gailu berari jarraian bidalitako bi aldaketaren artean zenbat itxaron (adibidez, haurrentzako blokeoa edo tenperatura-desplazamendua). Igo balioa aldaketa azkarrak ez badira denak aplikatzen (0,5–5s, lehenetsia: 1).",
+              "mobile_devices_frequent_sync": "Eguneratu gailuen kokapenak galdeketa bakoitzean, sinkronizazio osoan bakarrik egin beharrean (orduan behin, gutxi gorabehera). Aldi bakoitzean API dei bat, gutxi gorabehera.",
+              "hot_water_timer_duration": "Iraupen lehenetsia ur beroa tenporizadorerik zehaztu gabe pizten duzunean (1–720 min, lehenetsia: 60)",
+              "presence_min_refresh_minutes": "Etxeko presentziaren bi egiaztapenen arteko itxaronaldirik laburrena (1–60 min, lehenetsia: 5). Egiaztapenak Tado CE-k galdeketa egiten duenean bakarrik egiten dira; beraz, benetako tartea luzeagoa izan daiteke, eta HomeKit aktibatuta dagoenean ez da inoiz Hodeiko datuen eguneratzea baino laburragoa izaten. Egiaztapen bakoitza API dei bat da.",
+              "weather_min_refresh_minutes": "Eguraldi-datuen bi kontsultaren arteko itxaronaldirik laburrena (15–120 min, lehenetsia: 30). Tado-k orduan behin eguneratzen du eguraldia, gutxi gorabehera, eta kontsultak Tado CE-k galdeketa egiten duenean bakarrik egiten dira. Kontsulta bakoitza API dei bat da.",
+              "mobile_devices_min_refresh_minutes": "Gailu mugikorren kokapenen bi kontsultaren arteko itxaronaldirik laburrena, Mugikorrak maiz sinkronizatzea aktibatuta dagoenean (1–60 min, lehenetsia: 5). Kontsulta bakoitza API dei bat da gailu guztietarako."
+            }
+          },
+          "comfort_safety": {
+            "name": "Erosotasuna eta segurtasuna",
+            "data": {
+              "comfort_heat_vulnerable_group": "Bero- eta hotz-alertak pertsona zaurgarrientzat"
+            },
+            "data_description": {
+              "comfort_heat_vulnerable_group": "Adineko pertsonak, haurtxoak edo gaixoak dituzten etxeetarako. Bero-abisuak arrisku-maila bat lehenago agertzen dira, eta gela hotzaren alerta (berokuntza itzalita dagoenean) ere abiarazten da gela bat 16°C-tik behera dagoenean, haren helburua edozein dela ere. Lehenespenez, desaktibatuta dago."
+            }
+          },
+          "external_data_sources": {
+            "name": "Datu-iturri externoak",
+            "data": {
+              "use_outdoor_temp_entity": "Erabili kanpo-tenperaturaren entitatea",
+              "outdoor_temp_entity": "Kanpo-tenperaturaren entitatea",
+              "boiler_flow_temp_entity": "Galdararen inpultsio-tenperaturaren entitatea"
+            },
+            "data_description": {
+              "use_outdoor_temp_entity": "Desaktibatu zure kanpoko sentsore propioa erabiltzeari uzteko. Gordetzean, aukeratutako entitatea garbitu egiten da. Orduan, lizun-arriskua gelako tenperaturan oinarrituko da, eta Konpentsazio meteorologikoak Tado-ren eguraldi-datuak erabiliko ditu Eguraldi-datuak aukera aktibatuta badago.",
+              "outdoor_temp_entity": "Kanpo-tenperatura ematen duen sentsorea (adibidez, weather.home edo tokiko sentsore bat)",
+              "boiler_flow_temp_entity": "Zure galdararen inpultsio-tenperaturaren sentsore propioa (adibidez, ebusd, OpenTherm Gateway edo myVaillant), Tado-k inpultsio-tenperaturarik ematen ez duenean erabiltzen dena. Galdararen inpultsio-tenperatura sentsorea eta galdararen inpultsioaren alerta elikatzen ditu. Ez du Konpentsazio meteorologikoa gidatzen; horrek Internet Bridge-a behar du."
+            }
+          }
+        }
+      },
+      "bridge_setup": {
+        "title": "Internet Bridge-aren konfigurazioa",
+        "description": "Sartu zure Tado Internet Bridge-aren kredentzialak. Serie-zenbakia eta autentifikazio-kodea Bridge-aren atzealdean aurkituko dituzu.",
+        "data": {
+          "bridge_serial": "Serie-zenbakia",
+          "bridge_auth_key": "Autentifikazio-kodea"
+        },
+        "data_description": {
+          "bridge_serial": "IB letrekin hasten da (adibidez, IB0123456789)",
+          "bridge_auth_key": "Zure Bridge-aren eranskailuko 4 digituko kodea (gorde isilpean)"
+        }
+      },
+      "wc_bridge_prompt": {
+        "title": "Konpentsazio meteorologikoa",
+        "description": "Konpentsazio meteorologikoak Internet Bridge-a behar du galdararen inpultsio-tenperatura irakurtzeko eta ezartzeko. Ezin da aktibatu hura gabe.",
+        "data": {
+          "also_enable_bridge": "Aktibatu Internet Bridge-a ere"
+        },
+        "data_description": {
+          "also_enable_bridge": "Markatu hau hurrengo urratsean zure Bridge-aren serie-zenbakia eta autentifikazio-kodea sartzeko. Markatu gabe uzten baduzu, Ezarpen orokorrak atalera itzuliko zara, eta han Konpentsazio meteorologikoa desaktibatu ahal izango duzu."
+        }
+      },
+      "reset_to_defaults": {
+        "title": "Berrezarri balio lehenetsiak",
+        "description": "Aukeratu zer berrezarri. Kategoria bakarra hautatuz gero, haren doikuntza-balioak lehenetsietara itzultzen dira, eta eginbidea aktibatuta geratzen da. Bi salbuespen daude: Datu-iturri externoak kategoriak hautatu dituzun sentsoreak garbitzen ditu, eta Internet Bridge kategoriak Bridge-aren serie-zenbakia eta autentifikazio-kodea garbitzen ditu, Bridge-a desaktibatzen du eta Konpentsazio meteorologikoa desaktibatzen du. Berrezarri dena aukerak eginbide guztiak desaktibatzen ditu, Internet Bridge-a izan ezik; hori aktibatuta geratzen da, eta haren serie-zenbakia eta autentifikazio-kodea gorde egiten dira.",
+        "data": {
+          "reset_scope": "Berrezartzearen irismena"
+        }
+      },
+      "reset_confirm": {
+        "title": "Berretsi berrezartzea",
+        "description": "Honek hautatu dituzun ezarpenak beren balio lehenetsietara itzultzen ditu. Berrezarri dena aukerak, gainera, eginbide guztiak desaktibatzen ditu, Internet Bridge-a izan ezik; hori aktibatuta geratzen da, eta haren serie-zenbakia eta autentifikazio-kodea gorde egiten dira. Eginbide bat desaktibatzean, hark sortutako entitateak kendu egiten dira. Tado-ko saio-hasiera eta zona bakoitzeko ezarpenak gorde egiten dira, baita Bridge-aren serie-zenbakia eta autentifikazio-kodea ere, Internet Bridge hautatu ez baduzu. Internet Bridge hautatzen baduzu, Konpentsazio meteorologikoa ere desaktibatzen da, Bridge-a behar duelako."
+      },
+      "zone_config": {
+        "title": "Zonen konfigurazioa",
+        "description": "Hautatu konfiguratu beharreko zona bat. Berokuntza- eta aire girotuko zonak soilik.",
+        "data": {
+          "zone_id": "Zona"
+        }
+      },
+      "zone_sensor_config": {
+        "title": "Zonaren konfigurazioa: {zone_name}",
+        "description": "Konfiguratu zona bakoitzeko ezarpenak. Atalak zabal daitezke aukera gehiago ikusteko.",
+        "sections": {
+          "heating_section": {
+            "name": "Berokuntza",
+            "data": {
+              "heating_type": "Bero-igorle mota",
+              "ufh_buffer_minutes": "Zoru erradiatzailearen marjina (minutuak)",
+              "adaptive_preheat": "Aurreberotze moldagarriaren modua"
+            },
+            "data_description": {
+              "heating_type": "Erradiadoreak edo zoru erradiatzailea",
+              "ufh_buffer_minutes": "Zoru erradiatzailearen aurreberotze-estimazioei gehitzen zaizkien minutu gehigarriak (0–60, lehenetsia: 30). Bero-igorle mota «Zoru erradiatzailea» denean bakarrik erabiltzen da.",
+              "adaptive_preheat": "Desaktibatuta: ez da erabiltzen. Aktiboa: berokuntza aurretik abiarazten du, eta, ondoren, zona aurreko egoerara itzultzen du. Pasiboa: berokuntza aurretik abiarazten du, eskuzko gainidazketarik martxan ez dagoenean bakarrik. Berokuntza-zonak soilik. Ezarpen orokorrak atalean Aurreberotze moldagarria eta Smart Comfort aktibatuta egotea behar du."
+            }
+          },
+          "comfort_section": {
+            "name": "Erosotasuna",
+            "data": {
+              "window_type": "Leiho mota"
+            },
+            "data_description": {
+              "window_type": "Lizun-arriskua kalkulatzeko leiho mota"
+            }
+          },
+          "sensor_section": {
+            "name": "Sentsore externoak eta balbulen kontrola",
+            "data": {
+              "use_external_temp": "Ordeztu Tado-ren tenperatura-sentsorea",
+              "external_temp_sensor": "Tenperatura-sentsore externoa",
+              "use_external_humidity": "Ordeztu Tado-ren hezetasun-sentsorea",
+              "external_humidity_sensor": "Hezetasun-sentsore externoa",
+              "svc_mode": "Smart Valve Control modua",
+              "svc_offset_min_change": "Offset Sync-en gutxieneko aldaketa"
+            },
+            "data_description": {
+              "use_external_temp": "Aktibatu zure tenperatura-sentsore propioa erabiltzeko, Tado-ren sentsore integratuaren ordez. Desaktibatu eta gordetzen baduzu, aukeratutako sentsorea kendu egingo da, eta berriro aukeratu beharko duzu.",
+              "external_temp_sensor": "Tado-k integratuta duen tenperatura-irakurketaren ordez erabiliko den sentsorea. Erabiltzeko, aktibatu goiko etengailua.",
+              "use_external_humidity": "Aktibatu zure hezetasun-sentsore propioa erabiltzeko, Tado-ren sentsore integratuaren ordez. Desaktibatu eta gordetzen baduzu, aukeratutako sentsorea kendu egingo da, eta berriro aukeratu beharko duzu.",
+              "external_humidity_sensor": "Tado-k integratuta duen hezetasun-irakurketaren ordez erabiliko den sentsorea. Erabiltzeko, aktibatu goiko etengailua.",
+              "svc_mode": "Erabili zure sentsore externoa TRVaren zehaztasuna hobetzeko. Zona honetarako tenperatura-sentsore externo bat gordetakoan agertzen da. Offset Sync-ek (gomendatua) TRVaren tenperatura-irakurketa zuzentzen du isilean, eta eten egiten da Ezarpen aurreratuak atalean ezarritako eguneko orduetatik kanpo. Tado-rekin batera funtzionatzen du, eta TRVaren bateriak gehiago irauten du. Valve Target-ek TRVaren kontsigna-puntua zuzenean ordezten du. Erasokorragoa da; beraz, erabili Offset Sync nahikoa ez denean bakarrik.",
+              "svc_offset_min_change": "Offset Sync-ek desplazamendu berri bat idazten du termostatoan, gutxienez zenbateko hau aldatuko litzatekeenean bakarrik (0,5–3,0°C, lehenetsia: 0,5). Balio handiagoek idazketa gutxiago eta bateria-iraupen hobea dakarte, baina Tado aplikazioko tenperatura ez da hain zehatza. Offset Sync hautatuta gorde ondoren agertzen da."
+            }
+          },
+          "overlay_section": {
+            "name": "Tenperaturaren eskuzko gainidazketa",
+            "data": {
+              "overlay_mode": "Gainidazketaren portaera",
+              "timer_duration": "Tenporizadorearen iraupena (minutuak)",
+              "write_route": "Bidali aldaketak honen bidez"
+            },
+            "data_description": {
+              "overlay_mode": "Home Assistant-etik egindako tenperatura-aldaketa batek (zerbitzu-deiak barne) zenbat irauten duen Tado-ren ordutegia berriro martxan jarri aurretik. Tado aplikazioan egindako aldaketei ez die eragiten. Garbitu eremua Tado CE hub-eko «Gainidazketaren iraupena» ezarpena erabiltzeko.",
+              "timer_duration": "Tenporizadorearen iraupena, gainidazketaren portaera «Tenporizadorea» denean (15 minututik 12 ordura). Garbitu eremua hub-eko «Gainidazketaren tenporizadorea» ezarpena erabiltzeko.",
+              "write_route": "«Automatikoa» aukerak HomeKit erabiltzen du goiko gainidazketaren portaera «Ordutegira itzuli arte» denean, eta Tado hodeia «Tenporizadorea» eta «Hurrengo aldaketa automatikoa arte» aukeretarako. Aukeratu «Tado hodeia» horma-termostato baten pantailak Home Assistant-etik egindako aldaketak erakusten ez baditu. Hodeiko aldaketek API deiak erabiltzen dituzte; tenperatura-irakurketak, hala ere, HomeKit-etik datoz."
+            }
+          },
+          "temperature_section": {
+            "name": "Tenperatura",
+            "data": {
+              "min_temp": "Gutxieneko tenperatura",
+              "max_temp": "Gehieneko tenperatura",
+              "surface_temp_offset": "Gainazal-tenperaturaren desplazamendua",
+              "display_temp_source": "Irakurketen iturria (HomeKit edo hodeia)"
+            },
+            "data_description": {
+              "min_temp": "Baimendutako gutxieneko helburu-tenperatura (5-25°C)",
+              "max_temp": "Baimendutako gehieneko helburu-tenperatura (15-30°C)",
+              "surface_temp_offset": "Lizun-arriskua kalkulatzeko, Tado CE-k zona honetako hormen gainazal-tenperaturaz egiten duen estimazioari gehitzen zaion zuzenketa (-5 eta +5°C artean). Hormak estimatutakoa baino hotzago sumatzen badituzu, erabili balio negatibo bat.",
+              "display_temp_source": "HomeKit konektatuta dagoenean, nondik datozen zona honetako gelako tenperatura, helburua eta piztuta/itzalita egoera. «Automatikoa» aukerak HomeKit erabiltzen du haren balioa freskoa den bitartean, eta, bestela, Tado hodeia. «HomeKit» aukerak tokiko balioa lehenesten du, baina, behar izanez gero, hodeira jotzen du. «Hodeia» aukerak beti erabiltzen du Tado-ren balioa. Zona honetarako tenperatura-sentsore externo batek gelako tenperatura ordezten du."
+            }
+          }
+        }
+      },
+      "homekit_pairing": {
+        "title": "HomeKit-ekin parekatzea",
+        "description": "Sartu zure Tado Bridge-aren 8 digituko HomeKit PINa (formatua: XXX-XX-XXX). Bridge-aren etiketan edo Tado aplikazioan aurki dezakezu. Zure Bridge-a Apple Home aplikazioarekin parekatuta badago, lehenik desparekatu egin behar duzu. Klimatizazio-entitateak berriro erakuts ditzakezu Apple Home aplikazioan, HA-ren HomeKit Bridge integrazioaren bidez. Parekatzea bertan behera uzteko, utzi kodea hutsik eta bidali.",
+        "data": {
+          "homekit_pin": "HomeKit PINa"
+        },
+        "data_description": {
+          "homekit_pin": "Zure Tado Internet Bridge-aren 8 digituko kodea (adibidez, 123-45-678)"
+        }
+      },
+      "homekit_unpair": {
+        "title": "Desparekatu HomeKit",
+        "description": "Honek HomeKit-en tokiko konexioa deskonektatzen du, parekatze-kredentzialak kentzen ditu eta Tokiko kontrola (HomeKit) desaktibatzen du. Geroago berriro parekatzeko, aktibatu berriro Tokiko kontrola (HomeKit) Ezarpen orokorrak atalean eta sartu konfigurazio-kodea."
+      }
+    },
+    "abort": {
+      "no_zones": "Ez dago zonarik konfiguratzeko.",
+      "integration_not_ready": "Tado CE-k ez du oraindik kargatzen amaitu. Itxaron une batez eta saiatu berriro."
+    },
+    "error": {
+      "interval_out_of_range": "Galdeketa-tarteak 1 eta 1440 minutu artekoa izan behar du",
+      "bridge_credentials_required": "Sartu serie-zenbakia eta autentifikazio-kodea, biak.",
+      "wc_requires_bridge": "Konpentsazio meteorologikoak Internet Bridge-a behar du. Desaktibatu Konpentsazio meteorologikoa, edo aktibatu Internet Bridge-a Hardware-konexioak atalean.",
+      "bridge_auth_failed": "Bridge-aren serie-zenbakia edo autentifikazio-kodea ez da baliozkoa. Egiaztatu eta saiatu berriro",
+      "bridge_unreachable": "Ezin izan da Tado-rekin konektatu Bridge-aren xehetasunak egiaztatzeko. Egiaztatu Home Assistant linean dagoela, eta saiatu berriro",
+      "bridge_serial_invalid": "3. bertsioko eta ondorengo Internet Bridge-ek (IB letrekin hasten den serie-zenbakia dutenek) bakarrik dute tokiko APIa. Serie-zenbaki hau ez da IB letrekin hasten; beraz, Bridge zaharrago bat izan daiteke (GW aurrizkia) edo idazketa-akats bat. Konpentsazio meteorologikoak tokiko APIa duen Bridge bat behar du.",
+      "wc_min_exceeds_max": "Gutxieneko inpultsio-tenperaturak ezin du gehieneko inpultsio-tenperatura gainditu",
+      "homekit_wrong_pin": "Bridge-ak kodea baztertu du. Edo 8 digituko HomeKit konfigurazio-kodea okerra da (egiaztatu Bridge-an edo Tado aplikazioan), edo beste HomeKit kontrolatzaile batek (Homebridge, Apple Home edo Home Assistant-en HomeKit propioa) Bridge-a hartuta dauka. Gelditu beste kontrolatzailea eta saiatu berriro.",
+      "homekit_already_paired": "Bridge-ak parekatzea baztertu du. Baliteke beste kontrolatzaile batekin parekatuta egotea (adibidez, Apple Home), edo haren parekatze-zirrikitu guztiak erabilita egotea. Kendu parekatze zahar bat eta saiatu berriro.",
+      "homekit_network_error": "Ezin izan da Bridge-a zure sarean aurkitu. Egiaztatu piztuta eta konektatuta dagoela",
+      "homekit_timeout": "Parekatzearen denbora-muga gainditu da. Bridge-ak ez du garaiz erantzun",
+      "homekit_pairing_failed": "Parekatzeak huts egin du. Saiatu berriro",
+      "svc_active_sensor_clear": "Smart Valve Control aktibatuta dago zona honetan, eta tenperatura-sentsore externoa behar du. Lehenik, ezarri Smart Valve Control modua «Desaktibatuta» aukeran, eta, ondoren, kendu sentsorea.",
+      "homekit_max_tries": "Huts egindako saiakera gehiegi. Bridge-a aldi baterako blokeatuta dago. Itxaron minutu batzuk edo berrabiarazi Bridge-a, eta saiatu berriro.",
+      "homekit_busy": "Bridge-a lanpetuta dago. Baliteke beste parekatze bat abian egotea. Saiatu berriro geroxeago.",
+      "homekit_no_zeroconf": "HomeKit-ekin parekatzeko, Home Assistant-en zeroconf zerbitzua behar da, eta ez dago martxan ostalari honetan. Gehitu `default_config:` (edo `zeroconf:`) zure configuration.yaml fitxategiari eta berrabiarazi; ondoren, saiatu berriro.",
+      "homekit_no_bridge_detected": "Ez da Tado Internet Bridge-ik (3. bertsioa edo ondorengoa) aurkitu etxe honetan. Bridge zaharragoek (GW serie-zenbakia) ez dute HomeKit onartzen, eta Smart AC Control unitateak bereiz parekatzen dira, beren kodearekin. Bidali parekatu gabe itzultzeko.",
+      "homekit_pin_format": "Horrek ez du HomeKit konfigurazio-kode baten itxurarik. Sartu 123-45-678 formatuko 8 digituko kodea (ez 4 digituko autentifikazio-kodea), zure Bridge-an edo Tado aplikazioan agertzen dena."
+    }
   }
 }
