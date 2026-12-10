@@ -1,4 +1,1676 @@
 {
+  "entity": {
+    "binary_sensor": {
+      "home": {
+        "name": "Geofencing",
+        "state_attributes": {
+          "tado_mode": {
+            "name": "Tado modua"
+          },
+          "presence_locked": {
+            "name": "Presentzia blokeatuta"
+          },
+          "data_source": {
+            "name": "Datu-iturria"
+          }
+        }
+      },
+      "window": {
+        "name": "Leihoa",
+        "state_attributes": {
+          "detected_time": {
+            "name": "Hautemate-ordua"
+          },
+          "expiry_time": {
+            "name": "Iraungitze-ordua"
+          }
+        }
+      },
+      "early_start_active": {
+        "name": "Early Start aktibatuta",
+        "state_attributes": {
+          "end": {
+            "name": "Amaiera"
+          }
+        }
+      },
+      "preheat_now": {
+        "name": "Aurreberotu orain",
+        "state_attributes": {
+          "recommended_start": {
+            "name": "Gomendatutako hasiera"
+          },
+          "target_time": {
+            "name": "Helburu-ordua"
+          },
+          "target_temperature": {
+            "name": "Helburu-tenperatura"
+          },
+          "current_temperature": {
+            "name": "Uneko tenperatura"
+          },
+          "duration_minutes": {
+            "name": "Iraupena (minutuak)"
+          },
+          "confidence": {
+            "name": "Konfiantza"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "bridge_connected": {
+        "name": "Konexioa"
+      },
+      "connection": {
+        "name": "Konexioa",
+        "state_attributes": {
+          "device_serial": {
+            "name": "Gailuaren serie-zenbakia"
+          },
+          "device_type": {
+            "name": "Gailu mota"
+          },
+          "firmware_version": {
+            "name": "Firmware-bertsioa"
+          },
+          "last_seen": {
+            "name": "Azkenekoz ikusia"
+          },
+          "offline_minutes": {
+            "name": "Konexiorik gabeko minutuak"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "connection_suffixed": {
+        "name": "Konexioa{device_suffix}",
+        "state_attributes": {
+          "device_serial": {
+            "name": "Gailuaren serie-zenbakia"
+          },
+          "device_type": {
+            "name": "Gailu mota"
+          },
+          "firmware_version": {
+            "name": "Firmware-bertsioa"
+          },
+          "last_seen": {
+            "name": "Azkenekoz ikusia"
+          },
+          "offline_minutes": {
+            "name": "Konexiorik gabeko minutuak"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "power": {
+        "name": "Potentzia"
+      },
+      "homekit_connected": {
+        "name": "HomeKit",
+        "state_attributes": {
+          "last_connected": {
+            "name": "Azken konexioa"
+          },
+          "last_disconnected": {
+            "name": "Azken deskonexioa"
+          },
+          "reconnect_count": {
+            "name": "Birkonexio kopurua"
+          },
+          "uptime": {
+            "name": "Jarduera-denbora"
+          },
+          "status": {
+            "name": "Egoera"
+          }
+        }
+      }
+    },
+    "button": {
+      "resume_all": {
+        "name": "Berrekin programazio guztiei"
+      },
+      "refresh_schedule": {
+        "name": "Freskatu programazioa"
+      },
+      "resume_schedule": {
+        "name": "Berrekin programazioari"
+      },
+      "boost": {
+        "name": "Bultzada"
+      },
+      "smart_boost": {
+        "name": "Smart Boost"
+      },
+      "refresh_zone_capabilities": {
+        "name": "Freskatu zonaren gaitasunak"
+      }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "{zone_name}"
+      }
+    },
+    "climate": {
+      "heating": {
+        "state_attributes": {
+          "overlay_type": {
+            "name": "Overlay mota"
+          },
+          "heating_power": {
+            "name": "Berokuntza-potentzia"
+          },
+          "zone_id": {
+            "name": "Zonaren IDa"
+          },
+          "offset_celsius": {
+            "name": "Desplazamendua (°C)"
+          }
+        }
+      },
+      "ac": {
+        "state_attributes": {
+          "overlay_type": {
+            "name": "Overlay mota"
+          },
+          "ac_power_percentage": {
+            "name": "Aire girotuaren potentzia (%)"
+          },
+          "zone_id": {
+            "name": "Zonaren IDa"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          },
+          "swing_mode": {
+            "name": "Oszilazioa (bertikala)",
+            "state": {
+              "auto": "Automatikoa",
+              "off": "Itzalita",
+              "on": "Piztuta",
+              "up": "Goian",
+              "mid_up": "Erdian (gorantz)",
+              "mid": "Erdian",
+              "mid_down": "Erdian (beherantz)",
+              "down": "Behean"
+            }
+          },
+          "swing_horizontal_mode": {
+            "name": "Oszilazioa (horizontala)",
+            "state": {
+              "auto": "Automatikoa",
+              "off": "Itzalita",
+              "on": "Piztuta",
+              "left": "Ezkerrean",
+              "mid_left": "Erdian (ezkerrerantz)",
+              "mid": "Erdian",
+              "mid_right": "Erdian (eskuinerantz)",
+              "right": "Eskuinean"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "temperature": {
+        "name": "Tenperatura"
+      },
+      "humidity": {
+        "name": "Hezetasuna"
+      },
+      "heating_power": {
+        "name": "Berokuntza"
+      },
+      "ac_power": {
+        "name": "Aire girotua"
+      },
+      "boiler_flow_temp": {
+        "name": "Galdararen inpultsio-tenp."
+      },
+      "target": {
+        "name": "Helburua",
+        "state_attributes": {
+          "next_change": {
+            "name": "Hurrengo aldaketa"
+          },
+          "next_temperature": {
+            "name": "Hurrengo tenperatura"
+          }
+        }
+      },
+      "overlay": {
+        "name": "Overlay",
+        "state_attributes": {
+          "source_zone": {
+            "name": "Jatorrizko zona"
+          }
+        }
+      },
+      "outside_temp": {
+        "name": "Kanpoko tenperatura",
+        "state_attributes": {
+          "timestamp": {
+            "name": "Denbora-zigilua"
+          }
+        }
+      },
+      "solar_intensity": {
+        "name": "Eguzki-intentsitatea",
+        "state_attributes": {
+          "timestamp": {
+            "name": "Denbora-zigilua"
+          }
+        }
+      },
+      "weather": {
+        "name": "Eguraldia",
+        "state_attributes": {
+          "raw_state": {
+            "name": "Egoera gordina"
+          },
+          "timestamp": {
+            "name": "Denbora-zigilua"
+          }
+        }
+      },
+      "battery": {
+        "name": "Bateria",
+        "state_attributes": {
+          "device_serial": {
+            "name": "Gailuaren serie-zenbakia"
+          },
+          "device_type": {
+            "name": "Gailu mota"
+          },
+          "firmware_version": {
+            "name": "Firmware-bertsioa"
+          },
+          "connection_state": {
+            "name": "Konexio-egoera"
+          },
+          "connection_timestamp": {
+            "name": "Konexio-ordua"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "battery_suffixed": {
+        "name": "Bateria{device_suffix}",
+        "state_attributes": {
+          "device_serial": {
+            "name": "Gailuaren serie-zenbakia"
+          },
+          "device_type": {
+            "name": "Gailu mota"
+          },
+          "firmware_version": {
+            "name": "Firmware-bertsioa"
+          },
+          "connection_state": {
+            "name": "Konexio-egoera"
+          },
+          "connection_timestamp": {
+            "name": "Konexio-ordua"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "home_id": {
+        "name": "Etxearen IDa"
+      },
+      "api_usage": {
+        "name": "APIaren erabilera",
+        "state_attributes": {
+          "limit": {
+            "name": "Muga"
+          },
+          "remaining": {
+            "name": "Geratzen direnak"
+          },
+          "percentage_used": {
+            "name": "Erabilitako ehunekoa"
+          },
+          "last_updated": {
+            "name": "Azken eguneratzea"
+          },
+          "status": {
+            "name": "Egoera"
+          },
+          "rate_limited_until": {
+            "name": "Eskaera-mugaren amaiera"
+          },
+          "cloud_health": {
+            "name": "Hodeiaren osasuna"
+          },
+          "weather_last_fetched_min_ago": {
+            "name": "Eguraldiaren azken kontsulta (duela zenbat minutu)"
+          },
+          "presence_last_fetched_min_ago": {
+            "name": "Presentziaren azken kontsulta (duela zenbat minutu)"
+          },
+          "mobile_devices_last_fetched_min_ago": {
+            "name": "Gailu mugikorren azken kontsulta (duela zenbat minutu)"
+          }
+        }
+      },
+      "api_reset": {
+        "name": "APIaren berrezartzea",
+        "state_attributes": {
+          "time_until_reset": {
+            "name": "Berrezartzeko falta den denbora"
+          },
+          "reset_seconds": {
+            "name": "Berrezartzeko falta diren segundoak"
+          },
+          "reset_at": {
+            "name": "Berrezartze-ordua"
+          },
+          "last_reset": {
+            "name": "Azken berrezartzea"
+          },
+          "status": {
+            "name": "Egoera"
+          },
+          "next_poll": {
+            "name": "Hurrengo galdeketa"
+          },
+          "current_interval_minutes": {
+            "name": "Uneko tartea (min)"
+          }
+        }
+      },
+      "api_limit": {
+        "name": "APIaren muga"
+      },
+      "api_status": {
+        "name": "APIaren egoera",
+        "state_attributes": {
+          "remaining_calls": {
+            "name": "Geratzen diren deiak"
+          },
+          "total_calls": {
+            "name": "Dei kopurua guztira"
+          },
+          "reset_time": {
+            "name": "Berrezartze-ordua"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "token_status": {
+        "name": "Tokenaren egoera"
+      },
+      "zone_count": {
+        "name": "Zona kopurua",
+        "state_attributes": {
+          "heating_zones": {
+            "name": "Berokuntza-zonak"
+          },
+          "hot_water_zones": {
+            "name": "Ur bero sanitarioko zonak"
+          },
+          "ac_zones": {
+            "name": "Aire girotuko zonak"
+          }
+        }
+      },
+      "last_sync": {
+        "name": "Azken sinkronizazioa"
+      },
+      "next_sync": {
+        "name": "Hurrengo sinkronizazioa",
+        "state_attributes": {
+          "countdown": {
+            "name": "Atzerako kontaketa"
+          },
+          "current_interval_minutes": {
+            "name": "Uneko tartea (min)"
+          }
+        }
+      },
+      "polling_interval": {
+        "name": "Galdeketa-tartea",
+        "state_attributes": {
+          "source": {
+            "name": "Iturria"
+          },
+          "day_interval": {
+            "name": "Eguneko tartea"
+          },
+          "night_interval": {
+            "name": "Gaueko tartea"
+          },
+          "is_night_mode": {
+            "name": "Gau modua"
+          }
+        }
+      },
+      "call_history": {
+        "name": "Deien historia",
+        "state_attributes": {
+          "history": {
+            "name": "Historia"
+          },
+          "history_period_days": {
+            "name": "Historiaren epea (egunak)"
+          },
+          "oldest_call": {
+            "name": "Dei zaharrena"
+          },
+          "newest_call": {
+            "name": "Dei berriena"
+          },
+          "calls_per_hour": {
+            "name": "Deiak orduko"
+          },
+          "calls_today": {
+            "name": "Gaurko deiak"
+          },
+          "most_called_endpoint": {
+            "name": "Gehien deitutako amaiera-puntua"
+          }
+        }
+      },
+      "api_breakdown": {
+        "name": "APIaren xehakapena",
+        "state_attributes": {
+          "breakdown_24h": {
+            "name": "Xehakapena (24 h)"
+          },
+          "breakdown_today": {
+            "name": "Xehakapena (gaur)"
+          },
+          "breakdown_total": {
+            "name": "Xehakapena (guztira)"
+          },
+          "top_3_types": {
+            "name": "3 mota nagusiak"
+          },
+          "chart_data": {
+            "name": "Grafikoaren datuak"
+          }
+        }
+      },
+      "data_age": {
+        "name": "Hodeiko datuen freskotasuna",
+        "state_attributes": {
+          "zone_states_fetched_at": {
+            "name": "Zonen egoeren azken freskatzea"
+          },
+          "full_sync_fetched_at": {
+            "name": "Azken sinkronizazio osoa"
+          },
+          "full_sync_age_minutes": {
+            "name": "Azken sinkronizazio osotik igarotako denbora (minutuak)"
+          },
+          "last_poll_skips": {
+            "name": "Azken eguneratzea saltatzeko arrazoiak"
+          },
+          "last_poll_skips_at": {
+            "name": "Azken eguneratzea saltatu zen unea"
+          },
+          "calls_today": {
+            "name": "Gaurko API eskaerak"
+          },
+          "breakdown_today": {
+            "name": "Kuotan zenbatutako API eskaerak, motaren arabera (gaur)"
+          }
+        }
+      },
+      "home_insights": {
+        "name": "Etxeko ikuspegiak",
+        "state_attributes": {
+          "summary": {
+            "name": "Laburpena"
+          },
+          "actions_needed": {
+            "name": "Beharrezko ekintzak"
+          },
+          "zones_ok": {
+            "name": "Ondo dauden zonak"
+          },
+          "top_priority": {
+            "name": "Lehentasun nagusia"
+          },
+          "top_recommendation": {
+            "name": "Gomendio nagusia"
+          },
+          "zones_with_issues": {
+            "name": "Arazoak dituzten zonak"
+          },
+          "cross_zone_insights": {
+            "name": "Zonen arteko ikuspegiak"
+          },
+          "persistent_insights": {
+            "name": "Ikuspegi iraunkorrak"
+          },
+          "insight_health_score": {
+            "name": "Ikuspegien osasun-puntuazioa"
+          },
+          "weekly_digest": {
+            "name": "Asteko laburpena"
+          }
+        }
+      },
+      "insights": {
+        "name": "Ikuspegiak",
+        "state_attributes": {
+          "top_priority": {
+            "name": "Lehentasun nagusia"
+          },
+          "top_recommendation": {
+            "name": "Gomendio nagusia"
+          },
+          "insight_types": {
+            "name": "Ikuspegi motak"
+          },
+          "recommendations": {
+            "name": "Gomendioak"
+          }
+        }
+      },
+      "schedule_deviation": {
+        "name": "Programazioarekiko desbideratzea",
+        "state_attributes": {
+          "current_temperature": {
+            "name": "Uneko tenperatura"
+          },
+          "historical_average": {
+            "name": "Batez besteko historikoa"
+          },
+          "sample_count": {
+            "name": "Lagin kopurua"
+          },
+          "summary": {
+            "name": "Laburpena"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "next_schedule": {
+        "name": "Hurrengo programazioa",
+        "state_attributes": {
+          "next_temperature": {
+            "name": "Hurrengo tenperatura"
+          },
+          "is_heating_on": {
+            "name": "Berokuntza piztuta"
+          },
+          "is_tomorrow": {
+            "name": "Bihar"
+          },
+          "minutes_until": {
+            "name": "Falta diren minutuak"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "next_sched_temp": {
+        "name": "Hurrengo programazioaren tenperatura",
+        "state_attributes": {
+          "schedule_time": {
+            "name": "Programatutako ordua"
+          },
+          "is_heating_on": {
+            "name": "Berokuntza piztuta"
+          },
+          "current_temperature": {
+            "name": "Uneko tenperatura"
+          },
+          "temperature_difference": {
+            "name": "Tenperatura-aldea"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "preheat_advisor": {
+        "name": "Aurreberotze-aholkularia",
+        "state_attributes": {
+          "current_temperature": {
+            "name": "Uneko tenperatura"
+          },
+          "target_temperature": {
+            "name": "Helburu-tenperatura"
+          },
+          "target_time": {
+            "name": "Helburu-ordua"
+          },
+          "duration_minutes": {
+            "name": "Iraupena (minutuak)"
+          },
+          "heating_rate": {
+            "name": "Berotze-abiadura"
+          },
+          "confidence": {
+            "name": "Konfiantza"
+          },
+          "summary": {
+            "name": "Laburpena"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          },
+          "cooling_rate": {
+            "name": "Hozte-abiadura"
+          },
+          "predicted_crossover_time": {
+            "name": "Aurreikusitako gurutzatze-ordua"
+          },
+          "is_cooling_prediction": {
+            "name": "Hozte-iragarpena"
+          }
+        }
+      },
+      "comfort_target": {
+        "name": "Erosotasun-helburua",
+        "state_attributes": {
+          "current_temperature": {
+            "name": "Uneko tenperatura"
+          },
+          "outdoor_temperature": {
+            "name": "Kanpoko tenperatura"
+          },
+          "humidity": {
+            "name": "Hezetasuna"
+          },
+          "comfort_model": {
+            "name": "Erosotasun-eredua"
+          },
+          "deviation_from_comfort": {
+            "name": "Erosotasunarekiko desbideratzea"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "thermal_inertia": {
+        "name": "Inertzia termikoa",
+        "state_attributes": {
+          "cycle_count": {
+            "name": "Ziklo kopurua"
+          },
+          "completed_count": {
+            "name": "Osatutakoen kopurua"
+          },
+          "confidence_score": {
+            "name": "Konfiantza-puntuazioa"
+          }
+        }
+      },
+      "heating_rate": {
+        "name": "Berotze-abiadura",
+        "state_attributes": {
+          "cycle_count": {
+            "name": "Ziklo kopurua"
+          },
+          "completed_count": {
+            "name": "Osatutakoen kopurua"
+          },
+          "confidence_score": {
+            "name": "Konfiantza-puntuazioa"
+          }
+        }
+      },
+      "preheat_time": {
+        "name": "Aurreberotze-denbora",
+        "state_attributes": {
+          "current_temp": {
+            "name": "Uneko tenperatura"
+          },
+          "target_temp": {
+            "name": "Helburu-tenperatura"
+          },
+          "cycle_count": {
+            "name": "Ziklo kopurua"
+          },
+          "completed_count": {
+            "name": "Osatutakoen kopurua"
+          },
+          "confidence_score": {
+            "name": "Konfiantza-puntuazioa"
+          }
+        }
+      },
+      "confidence": {
+        "name": "Konfiantza",
+        "state_attributes": {
+          "cycle_count": {
+            "name": "Ziklo kopurua"
+          },
+          "completed_count": {
+            "name": "Osatutakoen kopurua"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "heat_accel": {
+        "name": "Berotze-azelerazioa"
+      },
+      "approach_factor": {
+        "name": "Hurbilketa-faktorea",
+        "state_attributes": {
+          "cycle_count": {
+            "name": "Ziklo kopurua"
+          },
+          "completed_count": {
+            "name": "Osatutakoen kopurua"
+          }
+        }
+      },
+      "mold_risk": {
+        "name": "Lizun-arriskua",
+        "state": {
+          "critical": "Kritikoa",
+          "high": "Altua",
+          "medium": "Ertaina",
+          "low": "Baxua"
+        },
+        "state_attributes": {
+          "room_temperature": {
+            "name": "Gelako tenperatura"
+          },
+          "effective_temperature": {
+            "name": "Tenperatura eraginkorra"
+          },
+          "humidity": {
+            "name": "Hezetasuna"
+          },
+          "dew_point": {
+            "name": "Ihintz-puntua"
+          },
+          "margin": {
+            "name": "Marjina"
+          },
+          "mold_risk_percentage": {
+            "name": "Lizun-arriskua (%)"
+          },
+          "temperature_source": {
+            "name": "Tenperaturaren iturria",
+            "state": {
+              "surface_estimation": "Gainazalaren estimazioa",
+              "room_average": "Gelako batez bestekoa",
+              "unknown": "Ezezaguna"
+            }
+          },
+          "outdoor_temperature": {
+            "name": "Kanpoko tenperatura"
+          },
+          "surface_temperature": {
+            "name": "Gainazaleko tenperatura"
+          },
+          "surface_temp_offset": {
+            "name": "Gainazaleko tenperaturaren desplazamendua"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "mold_risk_pct": {
+        "name": "Lizun-arriskuaren adierazlea",
+        "state_attributes": {
+          "room_temperature": {
+            "name": "Gelako tenperatura"
+          },
+          "effective_temperature": {
+            "name": "Tenperatura eraginkorra"
+          },
+          "humidity": {
+            "name": "Hezetasuna"
+          },
+          "dew_point": {
+            "name": "Ihintz-puntua"
+          },
+          "temperature_source": {
+            "name": "Tenperaturaren iturria",
+            "state": {
+              "surface_estimation": "Gainazalaren estimazioa",
+              "room_average": "Gelako batez bestekoa",
+              "unknown": "Ezezaguna"
+            }
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "condensation_risk": {
+        "name": "Kondentsazio-arriskua",
+        "state_attributes": {
+          "room_temperature": {
+            "name": "Gelako tenperatura"
+          },
+          "humidity": {
+            "name": "Hezetasuna"
+          },
+          "indoor_dew_point": {
+            "name": "Barruko ihintz-puntua"
+          },
+          "surface_temperature": {
+            "name": "Gainazaleko tenperatura"
+          },
+          "outdoor_temperature": {
+            "name": "Kanpoko tenperatura"
+          },
+          "margin": {
+            "name": "Marjina"
+          },
+          "window_type": {
+            "name": "Leiho mota"
+          },
+          "u_value": {
+            "name": "U balioa"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          },
+          "outdoor_humidity": {
+            "name": "Kanpoko hezetasuna"
+          },
+          "outdoor_dew_point": {
+            "name": "Kanpoko ihintz-puntua"
+          },
+          "window_outer_surface_temp": {
+            "name": "Leihoaren kanpo-gainazaleko tenperatura"
+          }
+        }
+      },
+      "surface_temp": {
+        "name": "Gainazaleko tenperatura",
+        "state_attributes": {
+          "room_temperature": {
+            "name": "Gelako tenperatura"
+          },
+          "outdoor_temperature": {
+            "name": "Kanpoko tenperatura"
+          },
+          "window_type": {
+            "name": "Leiho mota"
+          },
+          "u_value": {
+            "name": "U balioa"
+          },
+          "offset_applied": {
+            "name": "Aplikatutako desplazamendua"
+          },
+          "calculation_method": {
+            "name": "Kalkulu-metodoa",
+            "state": {
+              "surface_estimation": "Gainazalaren estimazioa",
+              "calibrated_surface": "Gainazal kalibratua",
+              "room_average": "Gelako batez bestekoa",
+              "unknown": "Ezezaguna"
+            }
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "dew_point": {
+        "name": "Ihintz-puntua",
+        "state_attributes": {
+          "room_temperature": {
+            "name": "Gelako tenperatura"
+          },
+          "humidity": {
+            "name": "Hezetasuna"
+          },
+          "calculation_method": {
+            "name": "Kalkulu-metodoa"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "comfort_level": {
+        "name": "Erosotasun-maila",
+        "state_attributes": {
+          "temperature": {
+            "name": "Tenperatura"
+          },
+          "humidity": {
+            "name": "Hezetasuna"
+          },
+          "outdoor_temperature": {
+            "name": "Kanpoko tenperatura"
+          },
+          "comfort_target": {
+            "name": "Erosotasun-helburua"
+          },
+          "comfort_model": {
+            "name": "Erosotasun-eredua"
+          },
+          "dew_point": {
+            "name": "Ihintz-puntua"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          },
+          "recommendation": {
+            "name": "Gomendioa"
+          }
+        }
+      },
+      "boiler_wiring_state": {
+        "name": "Galdararen kableatuaren egoera"
+      },
+      "boiler_output_temperature": {
+        "name": "Galdararen irteerako tenperatura"
+      },
+      "boiler_output_temperature_time": {
+        "name": "Galdararen irteerako tenperaturaren ordua"
+      },
+      "boiler_flow_temperature": {
+        "name": "Galdararen inpultsio-tenperatura"
+      },
+      "boiler_flow_temperature_time": {
+        "name": "Galdararen inpultsio-tenperaturaren ordua"
+      },
+      "boiler_max_output_temperature": {
+        "name": "Galdararen irteerako tenperatura maximoa"
+      },
+      "boiler_hot_water_present": {
+        "name": "Ur bero sanitarioa dago"
+      },
+      "boiler_device_type": {
+        "name": "Galdara-gailuaren mota"
+      },
+      "boiler_device_serial": {
+        "name": "Galdara-gailuaren serie-zenbakia"
+      },
+      "boiler_interface_type": {
+        "name": "Galdararen interfaze mota"
+      },
+      "boiler_device_connected": {
+        "name": "Galdara-gailua konektatuta"
+      },
+      "wc_target_flow_temp": {
+        "name": "Konpentsazio meteorologikoaren helburua"
+      },
+      "wc_status": {
+        "name": "Konpentsazio meteorologikoaren egoera"
+      },
+      "homekit_reads_saved": {
+        "name": "HomeKit bidez aurreztutako irakurketak"
+      },
+      "homekit_writes_saved": {
+        "name": "HomeKit bidez aurreztutako idazketak"
+      },
+      "absolute_humidity": {
+        "name": "Hezetasun absolutua",
+        "state_attributes": {
+          "room_temperature": {
+            "name": "Gelako tenperatura"
+          },
+          "humidity": {
+            "name": "Hezetasuna"
+          },
+          "calculation_method": {
+            "name": "Kalkulu-metodoa"
+          },
+          "zone_type": {
+            "name": "Zona mota"
+          }
+        }
+      },
+      "bridge_capabilities": {
+        "name": "Gaitasunak"
+      },
+      "bridge_schema_version": {
+        "name": "Eskemaren bertsioa"
+      }
+    },
+    "select": {
+      "presence_mode": {
+        "name": "Presentzia modua",
+        "state": {
+          "auto": "Automatikoa (Geofencing)",
+          "home": "Etxean",
+          "away": "Kanpoan"
+        },
+        "state_attributes": {
+          "presence": {
+            "name": "Uneko presentzia"
+          },
+          "presence_locked": {
+            "name": "Presentzia blokeatuta"
+          },
+          "automatic_geofencing": {
+            "name": "Geofencing automatikoa"
+          },
+          "api_calls_per_change": {
+            "name": "API deiak aldaketa bakoitzeko"
+          }
+        }
+      },
+      "overlay_mode": {
+        "name": "Eskuzko aldaketaren iraupena",
+        "state": {
+          "manual": "Programazioari berrekin arte",
+          "tado_mode": "Hurrengo aldaketa automatikora arte",
+          "timer": "Tenporizadorea"
+        },
+        "state_attributes": {
+          "description": {
+            "name": "Deskribapena"
+          },
+          "manual_info": {
+            "name": "Programazioari berrekin arte"
+          },
+          "tado_mode_info": {
+            "name": "Hurrengo aldaketa automatikora arte"
+          },
+          "timer_info": {
+            "name": "Tenporizadorearen informazioa"
+          },
+          "api_calls_per_change": {
+            "name": "API deiak aldaketa bakoitzeko"
+          }
+        }
+      },
+      "timer_duration": {
+        "name": "Eskuzko aldaketaren tenporizadorea",
+        "state_attributes": {
+          "description": {
+            "name": "Deskribapena"
+          },
+          "unit": {
+            "name": "Unitatea"
+          },
+          "api_calls_per_change": {
+            "name": "API deiak aldaketa bakoitzeko"
+          }
+        }
+      },
+      "heating_circuit": {
+        "name": "Berokuntza-zirkuitua",
+        "state": {
+          "no_heating_circuit": "Berokuntza-zirkuiturik ez"
+        }
+      }
+    },
+    "switch": {
+      "early_start": {
+        "name": "Early Start",
+        "state_attributes": {
+          "zone_id": {
+            "name": "Zonaren IDa"
+          },
+          "zone": {
+            "name": "Zona"
+          },
+          "description": {
+            "name": "Deskribapena"
+          }
+        }
+      },
+      "child_lock": {
+        "name": "Haurrentzako blokeoa",
+        "state_attributes": {
+          "serial": {
+            "name": "Serie-zenbakia"
+          },
+          "device_type": {
+            "name": "Gailu mota"
+          },
+          "zone": {
+            "name": "Zona"
+          }
+        }
+      },
+      "quota_reserve": {
+        "name": "Kuota-erreserba"
+      }
+    },
+    "water_heater": {
+      "hot_water": {
+        "state_attributes": {
+          "overlay_type": {
+            "name": "Overlay mota"
+          },
+          "zone_id": {
+            "name": "Zonaren IDa"
+          }
+        }
+      }
+    },
+    "number": {
+      "boiler_max_output_temp": {
+        "name": "Inpultsio-tenperatura maximoa"
+      }
+    }
+  },
+  "services": {
+    "set_climate_timer": {
+      "name": "Ezarri klimatizazio-tenporizadorea",
+      "description": "Ezarri berokuntza edo hoztea tenporizadore batekin: automatikoki amaitzen da zehaztutako iraupena igarotakoan, edo hurrengo programazio-blokera arte. Berezko Tado integrazioarekin bateragarria.",
+      "fields": {
+        "temperature": {
+          "name": "Tenperatura",
+          "description": "Helburu-tenperatura, Celsius gradutan."
+        },
+        "time_period": {
+          "name": "Denbora-tartea",
+          "description": "Programaziora itzuli arteko iraupena, minutu 1etik 12 ordura arte (HH:MM:SS formatua; adibidez, «01:30:00» 90 minuturako). Ez da beharrezkoa overlay modua erabiltzen denean."
+        },
+        "overlay": {
+          "name": "Overlay mota",
+          "description": "Noiz amaitu eskuzko aldaketa. Erabili «next_time_block» zure Tado programazioko hurrengo aldaketa automatikoan amaitzeko, edo «manual» programazioari berrekiten diozun arte mantentzeko. Ezartzen bada, «time_period» ez da beharrezkoa."
+        }
+      }
+    },
+    "set_climate_schedule_temperature": {
+      "name": "Ezarri klimatizazioaren programazio-tenperatura",
+      "description": "Ezarri zona baten helburu-tenperatura automatizazio batetik (adibidez, opor-egutegi batetik), Smart Valve Control-ek eskuzko aldaketatzat hartu gabe. Smart Valve Control-ek helburu horretara iristeko lanean jarraitzen du, eta zure ohiko programazioari berrekiten dio hurrengo bloke-aldaketan.",
+      "fields": {
+        "temperature": {
+          "name": "Tenperatura",
+          "description": "Helburu-tenperatura, Celsius gradutan."
+        },
+        "overlay": {
+          "name": "Overlay mota",
+          "description": "Noiz amaitu eskuzko aldaketa. Erabili «next_time_block» zure Tado programazioko hurrengo aldaketa automatikoan amaitzeko, edo «manual» programazioari berrekiten diozun arte mantentzeko."
+        },
+        "force_override": {
+          "name": "Behartu lehentasuna",
+          "description": "Lehenespenez desaktibatuta dago; beraz, graduatzailean egin duzun eskuzko aldaketa ez da ukitzen. Aktibatu eskuzko aldaketa baten gainetik lehentasuna izan behar duen automatizazio baterako, adibidez, nagusitu behar den opor-programazio baterako."
+        }
+      }
+    },
+    "set_water_heater_timer": {
+      "name": "Ezarri ur bero sanitarioaren tenporizadorea",
+      "description": "Piztu ur bero sanitarioa tenporizadore batekin eta aukerako tenperatura-ezarpen batekin.",
+      "fields": {
+        "time_period": {
+          "name": "Denbora-tartea",
+          "description": "Itzali arteko iraupena, minutu 1etik 12 ordura arte (HH:MM:SS formatua; adibidez, «01:30:00» 90 minuturako)."
+        },
+        "temperature": {
+          "name": "Tenperatura",
+          "description": "Helburu-tenperatura, Celsius gradutan (aukerakoa, eguzki-energiazko ur-berogailu sistemetarako)."
+        }
+      }
+    },
+    "set_climate_temperature_offset": {
+      "name": "Ezarri klimatizazioaren tenperatura-desplazamendua",
+      "description": "Ezarri Tado klimatizazio-gailu baten tenperatura-desplazamendua (kalibrazioa). Berezko Tado integrazioarekin bateragarria.",
+      "fields": {
+        "offset": {
+          "name": "Desplazamendua",
+          "description": "Tenperatura-desplazamendua, Celsius gradutan (-9,9 eta +10 artean)."
+        }
+      }
+    },
+    "add_meter_reading": {
+      "name": "Gehitu kontagailuaren irakurketa",
+      "description": "Gehitu energia-kontagailuaren irakurketa bat Energy IQ-rako. Irakurketa historikoetarako data zehaztea onartzen du (Tado CE-ren hobekuntza).",
+      "fields": {
+        "reading": {
+          "name": "Irakurketa",
+          "description": "Kontagailuaren irakurketaren balioa, m³-tan edo kWh-tan (hamartarrik gabe)."
+        },
+        "date": {
+          "name": "Data",
+          "description": "Irakurketaren data (YYYY-MM-DD). Zehazten ez bada, gaurko data erabiltzen da. Horri esker, irakurketa historikoak gehi daitezke."
+        }
+      }
+    },
+    "identify_device": {
+      "name": "Identifikatu gailua",
+      "description": "Jarri Tado gailu baten LEDa keinuka, gailua identifikatzen laguntzeko.",
+      "fields": {
+        "device_serial": {
+          "name": "Gailuaren serie-zenbakia",
+          "description": "Gailuaren serie-zenbaki laburra (adibidez, VA1234567890)."
+        }
+      }
+    },
+    "set_climate_away_configuration": {
+      "name": "Konfiguratu klimatizazioaren kanpoan modua",
+      "description": "Konfiguratu zer tenperatura erabili behar den denak etxetik kanpo daudenean.",
+      "fields": {
+        "mode": {
+          "name": "Modua",
+          "description": "Kanpoan modua: «auto» Tado-ren doikuntza adimendunerako, «manual» tenperatura finkorako, «off» berokuntza itzaltzeko."
+        },
+        "temperature": {
+          "name": "Tenperatura",
+          "description": "Kanpoan zaudenean erabiliko den helburu-tenperatura (eskuzko modurako soilik)."
+        },
+        "comfort_level": {
+          "name": "Erosotasun-maila",
+          "description": "Erosotasun-maila modu automatikorako (0=Eco, 50=Balance, 100=Comfort)."
+        }
+      }
+    },
+    "get_climate_temperature_offset": {
+      "name": "Lortu klimatizazioaren tenperatura-desplazamendua",
+      "description": "Eskuratu Tado klimatizazio-gailu baten uneko tenperatura-desplazamendua (kalibrazioa). Desplazamenduaren balioa itzultzen du, automatizazioetan erabiltzeko."
+    },
+    "activate_climate_open_window": {
+      "name": "Aktibatu klimatizazioaren leiho irekia (Auto-Assist)",
+      "description": "Berretsi Tado-k dagoeneko hauteman duen leiho ireki bat, Tado aplikazioan ikonoa sakatzea bezala. Tado-ren berezko hautemateak leiho irekiaren gertaera bat markatu duenean soilik funtzionatzen du. Sentsore externoetatik leiho irekiaren modua abiarazteko, erabili horren ordez «Ezarri klimatizazioaren leiho irekiaren modua»."
+    },
+    "deactivate_climate_open_window": {
+      "name": "Desaktibatu klimatizazioaren leiho irekia",
+      "description": "Ezeztatu Tado-k berak hautemandako leiho ireki bat, edo «Aktibatu klimatizazioaren leiho irekia» erabiliz berretsi duzuna, eta berrekin berokuntza edo hozte arruntari. Honek ez du «Ezarri klimatizazioaren leiho irekiaren modua» kentzen. Modu horrek izozteen aurkako overlay bat idazten du; beraz, kendu «Berrekin klimatizazioaren programazioari» edo «Leheneratu klimatizazioaren aurreko egoera» erabiliz."
+    },
+    "set_climate_open_window_mode": {
+      "name": "Ezarri klimatizazioaren leiho irekiaren modua",
+      "description": "Abiarazi leiho irekiaren modua sentsore externoetatik (Zigbee, Z-Wave kontaktu-sentsoreak, etab.). Zona izozteen aurkako babes-tenperaturan jartzen du, Tado-ren hautematerik behar izan gabe. Lehenespenez, denbora-tartea zonaren Open Window Detection denbora-mugaren ezarpena da, edo 15 minutu, hori konfiguratuta ez badago.",
+      "fields": {
+        "time_period": {
+          "name": "Denbora-tartea",
+          "description": "Zenbat denboraz mantendu leiho irekiaren modua aktibo, ordu:minutu:segundo formatuan (00:01:00 eta 01:00:00 artean). Erabili 00:00:00 zonari berrekin arte mantentzeko. Lehenespenez, zonaren Tado Open Window Detection denbora-muga erabiltzen da."
+        }
+      }
+    },
+    "set_climate_active_timetable": {
+      "name": "Ezarri klimatizazioaren ordutegi aktiboa",
+      "description": "Aldatu berokuntza- edo aire girotuko zona batek jarraitzen duen ordutegia (egun 1, 3 egun edo 7 egun). Ondoren, zonaren programazioa Tado-tik berriro kargatzen da, lehendik kargatuta bazegoen.",
+      "fields": {
+        "timetable": {
+          "name": "Ordutegia",
+          "description": "Aktibatu beharreko ordutegia."
+        }
+      }
+    },
+    "turn_off_all_climate_zones": {
+      "name": "Itzali klimatizazioko gela guztiak",
+      "description": "Jarri klimatizazio-zona guztiak (berokuntza + aire girotua) eskuzko OFF overlay batean. Tado aplikazioko «Itzali gela guztiak» botoiaren baliokidea da. Programazioak etenda geratzen dira zona bakoitzari eskuz berrekin arte."
+    },
+    "refresh": {
+      "name": "Freskatu",
+      "description": "Eskuratu orain Tado-ren datu mota bat, datu mota horren gutxieneko freskatze-tartea saihestuta. Aukeratu mota «Freskatu beharreko datuak» eremuan. Automatizazio batetik beren freskatze-erritmoa kudeatzen duten erabiltzaileentzat; gainerako denboran, galdeketa automatikoaren gutxieneko mugak zure API kuota babesten jarraitzen du.",
+      "fields": {
+        "data": {
+          "name": "Freskatu beharreko datuak",
+          "description": "Orain zer datu eskuratu: gailu mugikorren presentzia, etxeko presentzia (etxean/kanpoan) edo zonen egoerak (tenperatura, helburua, modua). Gailu mugikorren presentzia eta etxeko presentzia ez dira kontuan hartzen funtzio hori desaktibatuta badago."
+        }
+      }
+    },
+    "get_flow_temperature_settings": {
+      "name": "Irakurri inpultsio-tenperaturaren ezarpena",
+      "description": "Tado-k OpenTherm berokuntza-sistema baterako gordetzen duen inpultsio-tenperatura maximoaren ezarpena irakurtzen du. Ez da ezer aldatzen. API dei bat erabiltzen du, eta egoera bat eta ezarpena itzultzen ditu, Tado-k bidaltzen duen bezala, serie-zenbakiak laburtuta. OpenTherm sistemarik ez duen etxe batek «ez da aplikagarria» itzultzen du."
+    },
+    "resume_climate_schedule": {
+      "name": "Berrekin klimatizazioaren programazioari",
+      "description": "Ezabatu berokuntza edo aire girotua duen gela bateko edozein eskuzko aldaketa, eta itzuli programazio automatikora."
+    },
+    "resume_water_heater_schedule": {
+      "name": "Berrekin ur bero sanitarioaren programazioari",
+      "description": "Ezabatu ur bero sanitarioaren zonako edozein eskuzko aldaketa, eta itzuli programazio automatikora."
+    },
+    "get_climate_schedule": {
+      "name": "Lortu klimatizazioaren programazioa",
+      "description": "Itzuli berokuntza-zona baten programazioa, Tado CE-k gordeta duen bezala. Erantzunak ordutegi mota, egun mota bakoitzeko blokeak eta kargatu ezin izan diren egunak ditu. Ez du Tado-ra deirik egiten; beraz, programazioa Tado aplikazioan aldatu bada, sakatu lehenik «Freskatu programazioa»."
+    },
+    "set_climate_schedule_blocks": {
+      "name": "Ezarri klimatizazioaren programazio-blokeak",
+      "description": "Ordeztu berokuntza-zona baten ordutegi aktiboko egun mota baten blokeak. Blokeek egun osoa hartu behar dute, 00:00an hasi eta 00:00an amaitu, eta orduek 15 minutuko saretan egon behar dute. Tenperatura bat zonaren gutxieneko eta gehieneko balioen arteko zenbaki bat da, 0,5eko urratsetan, edo «off» testua. Ondoren, programazioa Tado-tik berriro kargatzen da eta erantzun gisa itzultzen da. Berokuntza-zonetarako soilik.",
+      "fields": {
+        "day_type": {
+          "name": "Egun mota",
+          "description": "Ordeztu beharreko egun mota. Zonaren ordutegi aktibokoa izan behar du: astelehenetik igandera egun 1eko ordutegirako; astelehenetik ostiralera, larunbata edo igandea 3 eguneko ordutegirako; edo asteko egun bat 7 eguneko ordutegirako."
+        },
+        "blocks": {
+          "name": "Blokeak",
+          "description": "Eguneko blokeak, ordenan. Bloke bakoitzak hasiera eta amaiera bat ditu HH:MM formatuan, tenperatura bat gradutan edo «off» testua, eta, aukeran, geolocation_override, true edo false balioarekin."
+        }
+      }
+    },
+    "restore_climate_previous_state": {
+      "name": "Leheneratu klimatizazioaren aurreko egoera",
+      "description": "Leheneratu berokuntza edo aire girotua duen gela bat azken overlay eragiketaren aurreko egoerara. Gordetako egoerarik ez badago, programazioari berrekitera jotzen du."
+    },
+    "restore_water_heater_previous_state": {
+      "name": "Leheneratu ur bero sanitarioaren aurreko egoera",
+      "description": "Leheneratu ur bero sanitarioaren zona azken overlay eragiketaren aurreko egoerara. Gordetako egoerarik ez badago, programazioari berrekitera jotzen du."
+    }
+  },
+  "selector": {
+    "schedule_day_type": {
+      "options": {
+        "monday_to_sunday": "Astelehenetik igandera",
+        "monday_to_friday": "Astelehenetik ostiralera",
+        "saturday": "Larunbata",
+        "sunday": "Igandea",
+        "monday": "Astelehena",
+        "tuesday": "Asteartea",
+        "wednesday": "Asteazkena",
+        "thursday": "Osteguna",
+        "friday": "Ostirala"
+      }
+    },
+    "active_timetable": {
+      "options": {
+        "one_day": "Egun 1",
+        "three_day": "3 egun",
+        "seven_day": "7 egun"
+      }
+    },
+    "adaptive_preheat_mode": {
+      "options": {
+        "off": "Desaktibatuta",
+        "active": "Aktiboa",
+        "passive": "Pasiboa"
+      }
+    },
+    "svc_mode": {
+      "options": {
+        "off": "Desaktibatuta",
+        "offset_sync": "Offset Sync (gomendatua)",
+        "valve_target": "Valve Target (aurreratua)"
+      }
+    },
+    "mold_risk_window_type": {
+      "options": {
+        "single_pane": "Beira bakuna (U=5,0 W/m²K)",
+        "double_pane": "Beira bikoitza (U=2,7 W/m²K)",
+        "triple_pane": "Beira hirukoitza (U=1,0 W/m²K)",
+        "passive_house": "Etxe pasiboa (U=0,8 W/m²K)"
+      }
+    },
+    "wc_heating_system_preset": {
+      "options": {
+        "radiators_standard": "Erradiadoreak (estandarra)",
+        "radiators_low_temp": "Erradiadoreak (tenperatura baxua)",
+        "underfloor": "Lurzoru erradiatzailea",
+        "custom": "Pertsonalizatua"
+      }
+    },
+    "wc_curve_shape": {
+      "options": {
+        "linear": "Lerro zuzena",
+        "exponential": "Kurbatua"
+      }
+    },
+    "wc_smoothing_method": {
+      "options": {
+        "none": "Bat ere ez (denbora errealean)",
+        "ema": "EMA (batez besteko mugikor esponentziala)",
+        "rolling_average": "Batez besteko mugikorra"
+      }
+    },
+    "reset_scope": {
+      "options": {
+        "everything": "Berrezarri dena",
+        "smart_comfort": "Smart Comfort",
+        "thermal_analytics": "Analisi termikoa",
+        "weather_compensation": "Konpentsazio meteorologikoa",
+        "bridge": "Internet Bridge",
+        "homekit": "HomeKit",
+        "polling_api": "Galdeketa, atzerapenak eta balio lehenetsiak",
+        "comfort_safety": "Erosotasuna eta segurtasuna",
+        "external_data_sources": "Datu-iturri externoak"
+      }
+    },
+    "zone_display_temp_source": {
+      "options": {
+        "auto": "Automatikoa",
+        "homekit": "HomeKit",
+        "cloud": "Hodeia"
+      }
+    },
+    "zone_heating_type": {
+      "options": {
+        "radiator": "Erradiadorea",
+        "ufh": "Lurzoru erradiatzailea"
+      }
+    },
+    "zone_overlay_mode": {
+      "options": {
+        "manual": "Programazioari berrekin arte",
+        "tado_mode": "Hurrengo aldaketa automatikora arte",
+        "timer": "Tenporizadorea"
+      }
+    },
+    "zone_write_route": {
+      "options": {
+        "auto": "Automatikoa (HomeKit «Programazioari berrekin arte» aukerarako)",
+        "cloud": "Tado hodeia"
+      }
+    }
+  },
+  "exceptions": {
+    "entity_not_found": {
+      "message": "Ez da {entity_id} entitatea aurkitu entitate-erregistroan"
+    },
+    "entity_not_tado_ce": {
+      "message": "{entity_id} entitatea ez da Tado CE entitate bat (platform={platform})"
+    },
+    "entity_config_entry_not_found": {
+      "message": "{entity_id} entitateak ez du lotutako konfigurazio-sarrerarik"
+    },
+    "entry_not_loaded": {
+      "message": "Ez dago Tado CE sarrerarik kargatuta {entity_id} entitaterako (config_entry_id={config_entry_id})"
+    },
+    "device_entry_not_loaded": {
+      "message": "{device_serial} gailua aurkitu da, baina haren konfigurazio-sarrera ez dago kargatuta"
+    },
+    "device_not_found": {
+      "message": "Ez da {device_serial} gailua aurkitu gailu-erregistroan. Egiaztatu serie-zenbakia zuzena dela."
+    },
+    "no_entries_loaded": {
+      "message": "Ez dago Tado CE sarrerarik kargatuta"
+    },
+    "multiple_entries": {
+      "message": "Hainbat Tado etxe daude konfiguratuta ({home_ids}). Erabili entitate zehatz bati zuzendutako zerbitzu bat, etxe zuzenera bideratzeko."
+    },
+    "api_quota_critically_low": {
+      "message": "API kuota oso baxua da: ekintza blokeatu egin da abiarazte-erreserba gordetzeko. Itxaron APIa berrezarri arte."
+    },
+    "water_heater_not_found": {
+      "message": "Ez da ur-berogailuaren entitatea aurkitu: {entity_id}"
+    },
+    "water_heater_unavailable": {
+      "message": "{entity_id} ur-berogailua ez dago erabilgarri une honetan; beraz, ez da tenporizadorea ezarri."
+    },
+    "timer_set_failed": {
+      "message": "Ezin izan da {duration} minutuko tenporizadorea ezarri {zone_name} zonarako: {error}"
+    },
+    "offset_write_failed": {
+      "message": "Ezin izan da {entity_id} entitatearen tenperatura-desplazamendua ezarri: haren gailu guztiek ({device_count}) ez dute idazketa onartu; beraz, desplazamendua ez da aldatu Tado CE-n. Egiaztatu gailuak linean daudela eta saiatu berriro."
+    },
+    "timer_set_all_zones_failed": {
+      "message": "Ezin izan da tenporizadorea ezarri. Arrazoia: {reasons}"
+    },
+    "schedule_not_cached": {
+      "message": "Tado CE-k ez du {entity_id} entitatearen programaziorik gordeta. Sakatu «Freskatu programazioa» eta saiatu berriro."
+    },
+    "schedule_write_heating_only": {
+      "message": "«Ezarri klimatizazioaren programazio-blokeak» berokuntza-zonetan soilik dabil, eta {entity_id} ez da berokuntza-zona bat."
+    },
+    "set_schedule_blocks_failed": {
+      "message": "«Ezarri klimatizazioaren programazio-blokeak» ekintzak huts egin du {entity_id} entitatean. Programazioa ez da aldatu. Saiatu berriro."
+    },
+    "cloud_write_unknown_reading": {
+      "message": "Tado-k ez du garaiz erantzun; beraz, baliteke irakurketa gorde izana edo ez. Egiaztatu irakurketa Tado aplikazioan berriro bidali aurretik."
+    },
+    "cloud_write_unknown": {
+      "message": "Tado-k ez du garaiz erantzun; beraz, Tado CE-k ezin du jakin aldaketa gorde den ala ez. Egiaztatu balioa Tado aplikazioan berriro saiatu aurretik."
+    },
+    "schedule_day_type_not_in_timetable": {
+      "message": "{entity_id} entitatearen ordutegi aktiboa {timetable} da, eta egun mota hauek ditu: {day_types}. {day_type} ez da horietako bat."
+    },
+    "schedule_blocks_empty": {
+      "message": "Eman gutxienez bloke bat {entity_id} entitaterako."
+    },
+    "schedule_block_unknown_key": {
+      "message": "{entity_id} entitatearen {block} blokeak onartzen ez den gako bat du: {key}. Erabili start, end, temperature eta geolocation_override soilik."
+    },
+    "schedule_block_field_missing": {
+      "message": "{entity_id} entitatearen {block} blokeak ez du {field} eremurik."
+    },
+    "schedule_time_invalid": {
+      "message": "{entity_id} entitatearen {block} blokeak {value} du {field} eremuan. Erabili HH:MM formatua; adibidez, 07:30."
+    },
+    "schedule_time_off_grid": {
+      "message": "{entity_id} entitatearen {block} blokeak {value} du {field} eremuan. Orduek 15 minutuko saretan egon behar dute, hau da, orduko 00, 15, 30 edo 45 minutuetan."
+    },
+    "schedule_first_block_start": {
+      "message": "{entity_id} entitatearen lehen blokea {value} orduan hasten da. 00:00an hasi behar du."
+    },
+    "schedule_last_block_end": {
+      "message": "{entity_id} entitatearen azken blokea {value} orduan amaitzen da. 00:00an amaitu behar du."
+    },
+    "schedule_block_end_not_after_start": {
+      "message": "{entity_id} entitatearen {block} blokea {start} eta {end} artekoa da. Bloke batek hasi ondoren amaitu behar du, eta azken blokeak soilik amai daiteke 00:00an."
+    },
+    "schedule_blocks_not_contiguous": {
+      "message": "{entity_id} entitatearen {block} blokea {start} orduan hasten da, eta hori ez da aurreko blokea amaitzen den ordua. Blokeek elkarren segidan joan behar dute, hutsunerik eta gainjartzerik gabe."
+    },
+    "schedule_temperature_invalid": {
+      "message": "{entity_id} entitatearen {block} blokeak {value} du tenperatura gisa. Erabili zenbaki bat edo «off» testua."
+    },
+    "schedule_temperature_step": {
+      "message": "{entity_id} entitatearen {block} blokeak {value} du tenperatura gisa. Erabili 0,5 graduko urratsak."
+    },
+    "schedule_temperature_out_of_range": {
+      "message": "{entity_id} entitatearen {block} blokeak {value} du tenperatura gisa. Zonak {minimum} eta {maximum} gradu arteko balioak onartzen ditu."
+    },
+    "schedule_geolocation_invalid": {
+      "message": "{entity_id} entitatearen {block} blokeak true edo false ez den geolocation_override bat du."
+    },
+    "set_active_timetable_failed": {
+      "message": "«Ezarri klimatizazioaren ordutegi aktiboa» ekintzak huts egin du {entity_id} entitatean. Hodeiak ez du ordutegi berria berretsi; beraz, zonak uneko ordutegiarekin jarraitzen du. Saiatu berriro."
+    },
+    "turn_off_all_no_climate_zones": {
+      "message": "Ez da berokuntza- edo aire girotuko zonarik aurkitu Tado etxe honetan; beraz, ez dago itzaltzeko ezer."
+    },
+    "turn_off_all_zones_failed": {
+      "message": "Ezin izan da zonarik itzali. Tado-ren hodeiak ziklo honetako dei guztiak baztertu ditu edo ez die erantzun. Arrazoiak: {reasons}. Egiaztatu integrazioaren API kuota edo saiatu berriro."
+    },
+    "auth_required": {
+      "message": "Tado-ren autentifikazioa behar da. Autentifikatu berriro integrazioa."
+    },
+    "cloud_write_failed": {
+      "message": "Baliteke aldaketa Tado-ra iritsi ez izana: baztertu egin da, edo Tado-k ez du garaiz erantzun. Egiaztatu zona Tado aplikazioan errepikatu aurretik."
+    },
+    "rate_limited": {
+      "message": "Tado APIak eskaera-muga gainditu du. Saiatu berriro {retry_after_minutes} min barru."
+    },
+    "ac_set_temperature_failed": {
+      "message": "{zone_name} aire girotua: ezin izan da tenperatura ezarri"
+    },
+    "ac_set_hvac_mode_failed": {
+      "message": "{zone_name} aire girotua: ezin izan da {hvac_mode} modua ezarri"
+    },
+    "ac_set_fan_mode_failed": {
+      "message": "{zone_name} aire girotua: ezin izan da haizagailuaren modua ezarri"
+    },
+    "ac_set_swing_mode_failed": {
+      "message": "{zone_name} aire girotua: ezin izan da oszilazio modua ezarri"
+    },
+    "presence_mode_set_failed": {
+      "message": "Ezin izan da presentzia modua «{option}» gisa ezarri"
+    },
+    "early_start_queue_full": {
+      "message": "Early Start {zone_name}: gailuen sinkronizazio-ilara beteta dago"
+    },
+    "child_lock_queue_full": {
+      "message": "Haurrentzako blokeoa {zone_name}: gailuen sinkronizazio-ilara beteta dago"
+    },
+    "water_heater_set_mode_failed": {
+      "message": "{zone_name} zonako ur bero sanitarioa: ezin izan da {operation_mode} ezarri"
+    },
+    "bridge_client_not_available": {
+      "message": "Bridge-aren API bezeroa ez dago erabilgarri"
+    },
+    "boiler_max_output_temp_failed": {
+      "message": "Ezin izan da galdararen irteerako tenperatura maximoa ezarri"
+    },
+    "cloud_blocked": {
+      "message": "Tado konexio honetako eskaerak blokeatzen ari da oraingoz. Itxaron minutu batzuk eta saiatu berriro; ez da berriro saioa hasi behar."
+    },
+    "cloud_read_failed": {
+      "message": "Tado-ren hodeiak ez ditu datuak itzuli. Saiatu berriro."
+    },
+    "temperature_out_of_range": {
+      "message": "Balioa: {temperature} °C. Gela: {entity_id}. Onartutako tartea: {minimum} °C eta {maximum} °C artean. Ez da ezer aldatu."
+    },
+    "feature_not_enabled": {
+      "message": "Ez dago freskatzeko ezer: «{feature}» aukeraren atzean dagoen Tado CE ezarpena desaktibatuta dago."
+    },
+    "zone_without_device": {
+      "message": "{entity_id} entitateak ez du tenperatura-desplazamendua jakinarazten duen Tado gailurik."
+    }
+  },
+  "issues": {
+    "auth_token_expired": {
+      "title": "Tado CE: Tado-n saioa hasteak huts egin du",
+      "description": "**{home_id}** etxerako gordetako saio-hasierak ez du jada funtzionatzen. Baliteke iraungita edo baliogabetuta egotea, edo Tado-k baztertu izana. Konfiguratu berriro integrazioa saioa berriro hasteko.\n\nJoan hona: **Ezarpenak → Gailuak eta zerbitzuak → Tado CE → Birkonfiguratu**."
+    },
+    "rate_limited": {
+      "title": "Tado CE: hodeiak eskaera-muga gainditu du",
+      "description": "Tado hodeiko APIak eskaera-muga gainditu du **{home_id}** etxerako. Galdeketa {retry_after_minutes} minutu barru berrekingo da."
+    },
+    "svc_sensor_missing": {
+      "title": "Smart Valve Control desaktibatuta {zone_name} zonan",
+      "description": "**{zone_name}** zonako Smart Valve Control-ek ({mode}) tenperatura-sentsore externo bat behar du, baina ez dago bat ere konfiguratuta.\n\nSmart Valve Control desaktibatuta dago zona honetan, sentsore bat aukeratu arte.\n\n**Berriro aktibatzeko:**\n\nJoan hona: **Ezarpenak → Gailuak eta zerbitzuak → Tado CE → Konfiguratu → Zonen konfigurazioa → {zone_name} → Sentsore externoak eta balbula-kontrola** eta aukeratu tenperatura-sentsore bat."
+    },
+    "battery_low": {
+      "title": "Tado CE: bateria baxua {zone_name} zonan",
+      "description": "Bateria baxua jakinarazi duten gailuak: {devices}.\n\nAldatu {battery_type} pilak 1-2 asteko epean.\n\nPilak aldatu arte, baliteke gela behar bezala ez berotzea. Home Assistant-en, gailu bakoitzaren bateria-sentsoreak gailu horren beraren irakurketa erakusten du. Ohar hau berez desagertzen da gailuek berriro bateria normala jakinarazten dutenean."
+    },
+    "battery_critical": {
+      "title": "Tado CE: bateria baxua {zone_name} zonan",
+      "description": "Bateria oso baxua jakinarazi duten gailuak: {devices}.\n\nAldatu {battery_type} pilak gaur bertan; izan ere, gailuak funtzionatzeari utz diezaioke.\n\nPilak aldatu arte, baliteke gela behar bezala ez berotzea. Home Assistant-en, gailu bakoitzaren bateria-sentsoreak gailu horren beraren irakurketa erakusten du. Ohar hau berez desagertzen da gailuek berriro bateria normala jakinarazten dutenean."
+    },
+    "battery_offline": {
+      "title": "Tado CE: bateria baxua {zone_name} zonan",
+      "description": "Bateria baxua jakinarazi duten gailuak: {devices}.\n\nGela honetako gailu bat konexiorik gabe dago {offline_date} datatik, eta bateriaren azken irakurketa baxua edo kritikoa zen. Aldatu {battery_type} pilak eta egiaztatu gailua berriro konektatzen dela.\n\nPilak aldatu arte, baliteke gela behar bezala ez berotzea. Home Assistant-en, gailu bakoitzaren bateria-sentsoreak gailu horren beraren irakurketa erakusten du. Ohar hau berez desagertzen da gailuek berriro bateria normala jakinarazten dutenean."
+    },
+    "homekit_pairing_invalid": {
+      "title": "HomeKit parekatzea galdu da",
+      "description": "Zure Tado bridge-aren HomeKit parekatzeak ez du balio jada; baliteke fabrikako ezarpenetara berrezarri izana. Tado CE «hodeia soilik» moduan ari da, berriro parekatu arte.\n\nBerriro parekatzeko: Ezarpenak → Tado CE → Konfiguratu → Ezarpen aurreratuak → HomeKit; ondoren, markatu «Parekatu berriro» eta idatzi zure bridge-aren 8 digituko konfigurazio-kodea."
+    },
+    "unsupported_upgrade_path": {
+      "title": "Tado CE: instalatu lehenik v4.1.0 bertsioa edo berriagoa",
+      "description": "**{home_id}** etxea ezin da zuzenean bertsio honetara eguneratu, zure ezarpenak 5.0.0 bertsioak onartzen ez duen formatu zaharrago batean gordeta daudelako.\n\nZure ezarpenak gordetzeko: instalatu Tado CE-ren **v4.1.0 edo berriagoa** den edozein bertsio, berrabiarazi Home Assistant behin gordetako datuak egunera ditzan, eta, ondoren, eguneratu bertsio honetara.\n\nEz da ezer aldatu edo ezabatu; beraz, bertsio horretara itzultzea segurua da."
+    },
+    "zone_reassigned": {
+      "title": "Zona baten ezarpenak berrezarri dira",
+      "description": "Tado-k zona-ID bat berrerabili du beste gela baterako. Aurreko gelarako konfiguratu ziren Smart Valve Control-en konfigurazioa, sentsore externoaren lotura eta tenperatura-mugak ezabatu egin dira {zone_id} zonatik, gela berriari jada aplikatzen ez zaizkiolako. Sartu berriro **Zonen konfigurazioa** atalean, gela berriak behar baditu."
+    },
+    "cloud_blocked": {
+      "title": "Tado CE: Tado eskaerak blokeatzen ari da",
+      "description": "Tado-k **{home_id}** etxearen eskaerak baztertzen jarraitzen du. Ez da saio-hasierako arazo bat; beraz, ez duzu berriro saioa hasi beharrik. Tado CE behin eta berriz saiatzen da, eta ohar hau berez desagertuko da Tado-k erantzuten duenean. `tado_ce.refresh` zerbitzuari ere dei diezaiokezu orain berriro saiatzeko."
+    }
+  },
   "config": {
     "step": {
       "user": {
@@ -24,8 +1696,11 @@
         }
       },
       "authorize": {
-        "title": "Eman baimena Tado-n",
-        "description": "**1. urratsa.** Egin klik beheko estekan Tado-n saioa hasteko.\n\n**[Eman baimena]({url})**\n\n**2. urratsa.** Hasi saioa Tado-ko kontuan eta eman konexiorako baimena.\n\n**3. urratsa.** Tado-ren webgunean «Successfully connected» agertzen denean, sakatu beheko «Bidali» botoia."
+        "title": "Eman baimena Tado-n"
+      },
+      "authorize_failed": {
+        "title": "Tado-n saioa hastea ez da amaitu",
+        "description": "Tado-k ez du saio-hasiera berretsi. Hautatu «Bidali» berriro saiatzeko."
       },
       "select_home": {
         "title": "Hautatu etxea",
@@ -42,16 +1717,14 @@
         "description": "Tado-ko autentifikazioa iraungi da. Sakatu «Bidali» berriz autentifikatzeko."
       },
       "reauth_authorize": {
-        "title": "Eman baimena Tado-n",
-        "description": "**1. urratsa.** Egin klik beheko estekan Tado-n saioa hasteko.\n\n**[Eman baimena]({url})**\n\n**2. urratsa.** Hasi saioa Tado-ko kontuan eta eman konexiorako baimena.\n\n**3. urratsa.** Tado-ren webgunean «Successfully connected» agertzen denean, sakatu beheko «Bidali» botoia."
+        "title": "Eman baimena Tado-n"
       },
       "reconfigure": {
         "title": "Autentifikatu berriz Tado CE-n",
         "description": "Sakatu «Bidali» berriz autentifikatzeko. Tado-ko kredentzialak berrituko dira, integrazioa kendu gabe."
       },
       "reconfigure_authorize": {
-        "title": "Eman baimena Tado-n",
-        "description": "**1. urratsa.** Egin klik beheko estekan Tado-n saioa hasteko.\n\n**[Eman baimena]({url})**\n\n**2. urratsa.** Hasi saioa Tado-ko kontuan eta eman konexiorako baimena.\n\n**3. urratsa.** Tado-ren webgunean «Successfully connected» agertzen denean, sakatu beheko «Bidali» botoia."
+        "title": "Eman baimena Tado-n"
       },
       "reconfigure_select_home": {
         "title": "Hautatu etxea",
@@ -60,6 +1733,9 @@
           "home": "Etxea"
         }
       }
+    },
+    "progress": {
+      "wait_for_tado": "**[Egin klik hemen Tado-n saioa hasteko]({url})**\n\nHasi saioa zure Tado kontuan eta onartu konexioa. Orri honek berez jarraituko du Tado-k berresten duenean; beraz, ez dago hemen ezer sakatu beharrik."
     },
     "abort": {
       "already_configured": "Tado-ko etxe hau dagoeneko konfiguratuta dago Tado CE-n.",
@@ -72,7 +1748,6 @@
     "error": {
       "cannot_connect": "Ezin izan da Tado-rekin konektatu. Egiaztatu Interneteko konexioa.",
       "invalid_token": "Berritze-tokena baliogabea da edo iraungi egin da. Egiaztatu tokena eta saiatu berriro.",
-      "auth_pending": "Baimena ematea falta da. Eman baimena Tado-ren webgunean eta sakatu berriro «Bidali».",
       "authorization_failed": "Ezin izan da baimena eman. Saiatu berriro hasieratik.",
       "rate_limited": "Tado-ren zerbitzariek eskaera kopurua mugatu dute aldi baterako. Itxaron minutu batzuk eta saiatu berriro."
     }
@@ -109,7 +1784,7 @@
               "weather_enabled": "Kanpo-tenperatura eta eguzki-intentsitatea, Tado-k emanak. Eguneratze bakoitzean API dei bat, gutxi gorabehera. Eguneratze-tartea Ezarpen aurreratuak → Galdeketa, atzerapenak eta balio lehenetsiak atalean konfigura daiteke.",
               "mobile_devices_enabled": "Egin telefono bakoitzaren kokapenaren jarraipena, gailu bakoitzeko presentzia ezagutzeko. Kokapenak orduan behin eguneratzen dira, gutxi gorabehera (4 orduz behin Tado-ren doako kuotarekin). Eguneratze azkarragoak nahi badituzu, aktibatu aukera hau, gorde eta, ondoren, aktibatu Mugikorrak maiz sinkronizatzea Ezarpen aurreratuak → Galdeketa, atzerapenak eta balio lehenetsiak atalean.",
               "schedule_calendar_enabled": "Ikusi zure Tado berokuntza-ordutegiak HA-ko egutegiko sarrera gisa",
-              "offset_enabled": "Erakutsi Tado aplikazioko tenperatura-kalibrazioaren desplazamendua klimatizazio-entitateetan. Sinkronizazio oso bakoitzean (orduan behin, gutxi gorabehera) API dei bat kostatzen du berokuntza- edo aire girotuko zona bakoitzeko, eta, horrez gain, beste dei bat zona bat berriro irakurtzeko, gehienez 30 minutuz behin.",
+              "offset_enabled": "Erakutsi Tado aplikazioko tenperatura-kalibrazioaren desplazamendua klimatizazio-entitateetan. API dei 1 kostatzen du berokuntza-gela bakoitzeko, konfiguratu ondoren edo berrabiarazi ondoren, eta egunean behin, tokiko gauerdiaren ondoren; horrez gain, gela bat berriro irakurtzeko dei bat, gehienez 30 minutuz behin (100 deiko planean ez).",
               "heating_circuit_enabled": "Esleitu berokuntza-zona bakoitza galdararen zirkuitu bati, edo utzi zirkuiturik gabe: horrela, haren balbulak irekitzen jarraituko dute hondar-beroa aprobetxatzeko, galdara piztu gabe. Galdara-zirkuituak dituen Bridge bat behar du. Sinkronizazioaren ohiko erritmoan eguneratzen da, ez berehala."
             }
           },
@@ -299,7 +1974,7 @@
             "data_description": {
               "use_outdoor_temp_entity": "Desaktibatu zure kanpoko sentsore propioa erabiltzeari uzteko. Gordetzean, aukeratutako entitatea garbitu egiten da. Orduan, lizun-arriskua gelako tenperaturan oinarrituko da, eta Konpentsazio meteorologikoak Tado-ren eguraldi-datuak erabiliko ditu Eguraldi-datuak aukera aktibatuta badago.",
               "outdoor_temp_entity": "Kanpo-tenperatura ematen duen sentsorea (adibidez, weather.home edo tokiko sentsore bat)",
-              "boiler_flow_temp_entity": "Zure galdararen inpultsio-tenperaturaren sentsore propioa (adibidez, ebusd, OpenTherm Gateway edo myVaillant), Tado-k inpultsio-tenperaturarik ematen ez duenean erabiltzen dena. Galdararen inpultsio-tenperatura sentsorea eta galdararen inpultsioaren alerta elikatzen ditu. Ez du Konpentsazio meteorologikoa gidatzen; horrek Internet Bridge-a behar du."
+              "boiler_flow_temp_entity": "Zure galdararen inpultsio-tenperaturaren sentsore propioa (adibidez, ebusd, OpenTherm Gateway edo myVaillant), Tado-k inpultsio-tenperaturarik ematen ez duenean erabiltzen dena. «Galdararen inpultsio-tenp.» sentsorea eta galdararen inpultsioaren alerta elikatzen ditu. Ez du Konpentsazio meteorologikoa gidatzen; horrek Internet Bridge-a behar du."
             }
           }
         }
@@ -377,6 +2052,7 @@
               "external_temp_sensor": "Tenperatura-sentsore externoa",
               "use_external_humidity": "Ordeztu Tado-ren hezetasun-sentsorea",
               "external_humidity_sensor": "Hezetasun-sentsore externoa",
+              "zone_sensors_follow_external": "Erakutsi irakurketa externoak zonako sentsoreetan",
               "svc_mode": "Smart Valve Control modua",
               "svc_offset_min_change": "Offset Sync-en gutxieneko aldaketa"
             },
@@ -385,6 +2061,7 @@
               "external_temp_sensor": "Tado-k integratuta duen tenperatura-irakurketaren ordez erabiliko den sentsorea. Erabiltzeko, aktibatu goiko etengailua.",
               "use_external_humidity": "Aktibatu zure hezetasun-sentsore propioa erabiltzeko, Tado-ren sentsore integratuaren ordez. Desaktibatu eta gordetzen baduzu, aukeratutako sentsorea kendu egingo da, eta berriro aukeratu beharko duzu.",
               "external_humidity_sensor": "Tado-k integratuta duen hezetasun-irakurketaren ordez erabiliko den sentsorea. Erabiltzeko, aktibatu goiko etengailua.",
+              "zone_sensors_follow_external": "Aktibatu zona honetako tenperatura- eta hezetasun-sentsoreek goiko sentsore externoen irakurketak erakuts ditzaten, klimatizazio-txartelak egiten duen bezala. Orduan, haien data_source atributuak external adieraziko du. Smart Valve Control-ek, Offset Sync-ek eta zona honetako gainerako sentsoreek termostatoaren beraren irakurketak erabiltzen jarraituko dute.",
               "svc_mode": "Erabili zure sentsore externoa TRVaren zehaztasuna hobetzeko. Zona honetarako tenperatura-sentsore externo bat gordetakoan agertzen da. Offset Sync-ek (gomendatua) TRVaren tenperatura-irakurketa zuzentzen du isilean, eta eten egiten da Ezarpen aurreratuak atalean ezarritako eguneko orduetatik kanpo. Tado-rekin batera funtzionatzen du, eta TRVaren bateriak gehiago irauten du. Valve Target-ek TRVaren kontsigna-puntua zuzenean ordezten du. Erasokorragoa da; beraz, erabili Offset Sync nahikoa ez denean bakarrik.",
               "svc_offset_min_change": "Offset Sync-ek desplazamendu berri bat idazten du termostatoan, gutxienez zenbateko hau aldatuko litzatekeenean bakarrik (0,5–3,0°C, lehenetsia: 0,5). Balio handiagoek idazketa gutxiago eta bateria-iraupen hobea dakarte, baina Tado aplikazioko tenperatura ez da hain zehatza. Offset Sync hautatuta gorde ondoren agertzen da."
             }
@@ -414,7 +2091,7 @@
               "min_temp": "Baimendutako gutxieneko helburu-tenperatura (5-25°C)",
               "max_temp": "Baimendutako gehieneko helburu-tenperatura (15-30°C)",
               "surface_temp_offset": "Lizun-arriskua kalkulatzeko, Tado CE-k zona honetako hormen gainazal-tenperaturaz egiten duen estimazioari gehitzen zaion zuzenketa (-5 eta +5°C artean). Hormak estimatutakoa baino hotzago sumatzen badituzu, erabili balio negatibo bat.",
-              "display_temp_source": "HomeKit konektatuta dagoenean, nondik datozen zona honetako gelako tenperatura, helburua eta piztuta/itzalita egoera. «Automatikoa» aukerak HomeKit erabiltzen du haren balioa freskoa den bitartean, eta, bestela, Tado hodeia. «HomeKit» aukerak tokiko balioa lehenesten du, baina, behar izanez gero, hodeira jotzen du. «Hodeia» aukerak beti erabiltzen du Tado-ren balioa. Zona honetarako tenperatura-sentsore externo batek gelako tenperatura ordezten du."
+              "display_temp_source": "HomeKit konektatuta dagoenean, nondik datozen zona honetako gelako tenperatura, helburua eta piztuta/itzalita egoera. «Automatikoa» aukerak HomeKit erabiltzen du haren balioa freskoa den bitartean, eta, bestela, Tado hodeia. «HomeKit» aukerak tokiko balioa lehenesten du, baina, behar izanez gero, hodeira jotzen du. «Hodeia» aukerak beti erabiltzen du Tado-ren balioa. Zona honetarako tenperatura-sentsore externo batek gelako tenperatura ordezten du klimatizazio-txartelean, baita zonaren tenperatura-sentsorean ere, «Erakutsi irakurketa externoak zonako sentsoreetan» aktibatuta dagoenean."
             }
           }
         }
