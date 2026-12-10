@@ -1,0 +1,80 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Tado CE-ren konfigurazioa",
+        "description": "Aukeratu nola autentifikatu Tado-n.",
+        "menu_options": {
+          "device_auth": "Gailu bidezko baimena (gomendatua)",
+          "manual_token": "Tokena eskuz sartzea (aurreratua)"
+        }
+      },
+      "device_auth": {
+        "title": "Gailu bidezko baimena",
+        "description": "Sakatu «Bidali» baimena emateko prozesua hasteko."
+      },
+      "manual_token": {
+        "title": "Tokena eskuz sartzea",
+        "description": "Itsatsi Tado-ren berritze-token bat autentifikatzeko. Erabili aukera hau gailu bidezko ohiko baimen-prozesuak funtzionatzen ez duenean. Tokena lortzeko, hasi saioa {tado_web_app_url} helbidean. Arakatzailearen garatzaile-tresnetan (F12), ireki Application eta gero Local Storage, eta hautatu {tado_web_app}. Bilatu eta kopiatu `refresh_token` balioa.",
+        "data": {
+          "refresh_token": "Berritze-tokena"
+        },
+        "data_description": {
+          "refresh_token": "Itsatsi Tado-ren web-aplikazioko `refresh_token` balioa."
+        }
+      },
+      "authorize": {
+        "title": "Eman baimena Tado-n",
+        "description": "**1. urratsa.** Egin klik beheko estekan Tado-n saioa hasteko.\n\n**[Eman baimena]({url})**\n\n**2. urratsa.** Hasi saioa Tado-ko kontuan eta eman konexiorako baimena.\n\n**3. urratsa.** Tado-ren webgunean «Successfully connected» agertzen denean, sakatu beheko «Bidali» botoia."
+      },
+      "select_home": {
+        "title": "Hautatu etxea",
+        "description": "Tado-ko hainbat etxe aurkitu dira. Hautatu zein monitorizatu nahi duzun. Etxe bakoitza integrazioaren sarrera bereizi bat da, eta gainerakoak geroago gehi ditzakezu.",
+        "data": {
+          "home": "Etxea"
+        },
+        "data_description": {
+          "home": "Integrazio honi lotu nahi diozun Tado-ko etxea."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Autentifikatu berriz Tado CE-n",
+        "description": "Tado-ko autentifikazioa iraungi da. Sakatu «Bidali» berriz autentifikatzeko."
+      },
+      "reauth_authorize": {
+        "title": "Eman baimena Tado-n",
+        "description": "**1. urratsa.** Egin klik beheko estekan Tado-n saioa hasteko.\n\n**[Eman baimena]({url})**\n\n**2. urratsa.** Hasi saioa Tado-ko kontuan eta eman konexiorako baimena.\n\n**3. urratsa.** Tado-ren webgunean «Successfully connected» agertzen denean, sakatu beheko «Bidali» botoia."
+      },
+      "reconfigure": {
+        "title": "Autentifikatu berriz Tado CE-n",
+        "description": "Sakatu «Bidali» berriz autentifikatzeko. Tado-ko kredentzialak berrituko dira, integrazioa kendu gabe."
+      },
+      "reconfigure_authorize": {
+        "title": "Eman baimena Tado-n",
+        "description": "**1. urratsa.** Egin klik beheko estekan Tado-n saioa hasteko.\n\n**[Eman baimena]({url})**\n\n**2. urratsa.** Hasi saioa Tado-ko kontuan eta eman konexiorako baimena.\n\n**3. urratsa.** Tado-ren webgunean «Successfully connected» agertzen denean, sakatu beheko «Bidali» botoia."
+      },
+      "reconfigure_select_home": {
+        "title": "Hautatu etxea",
+        "description": "Hasieran ezarri zenuen Tado-ko etxea ez dago jada kontu honetan. Hautatu sarrera honekin hemendik aurrera monitorizatu nahi duzun etxea.",
+        "data": {
+          "home": "Etxea"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Tado-ko etxe hau dagoeneko konfiguratuta dago Tado CE-n.",
+      "timeout": "Baimen-eskaera iraungi da. Saiatu berriro.",
+      "no_homes": "Ez da Tado-ko etxerik aurkitu kontu honetan.",
+      "wrong_home": "Kontu honetan ez dago Tado CE-n konfiguratutako etxea. Hasi saioa etxeari dagokion kontuarekin, edo erabili «Berriro konfiguratu» beste etxe bat hautatzeko.",
+      "reauth_successful": "Berriz autentifikatu zara. Kredentzialak berritu dira.",
+      "reconfigure_successful": "Eginda. Tado-ko saio-hasierako datu berriak gorde dira."
+    },
+    "error": {
+      "cannot_connect": "Ezin izan da Tado-rekin konektatu. Egiaztatu Interneteko konexioa.",
+      "invalid_token": "Berritze-tokena baliogabea da edo iraungi egin da. Egiaztatu tokena eta saiatu berriro.",
+      "auth_pending": "Baimena ematea falta da. Eman baimena Tado-ren webgunean eta sakatu berriro «Bidali».",
+      "authorization_failed": "Ezin izan da baimena eman. Saiatu berriro hasieratik.",
+      "rate_limited": "Tado-ren zerbitzariek eskaera kopurua mugatu dute aldi baterako. Itxaron minutu batzuk eta saiatu berriro."
+    }
+  }
+}
