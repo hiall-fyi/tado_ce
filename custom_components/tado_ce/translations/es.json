@@ -19,7 +19,7 @@
         "name": "Ventana",
         "state_attributes": {
           "detected_time": {
-            "name": "Hora detectada"
+            "name": "Hora de detección"
           },
           "expiry_time": {
             "name": "Caducidad"
@@ -110,7 +110,7 @@
         }
       },
       "power": {
-        "name": "Potencia"
+        "name": "Encendido"
       },
       "homekit_connected": {
         "name": "HomeKit",
@@ -165,7 +165,7 @@
             "name": "Tipo de Overlay"
           },
           "heating_power": {
-            "name": "Potencia calorífica"
+            "name": "Potencia de calefacción"
           },
           "zone_id": {
             "name": "ID de zona"
@@ -273,7 +273,7 @@
         "name": "Tiempo meteorológico",
         "state_attributes": {
           "raw_state": {
-            "name": "Estado bruto"
+            "name": "Estado sin procesar"
           },
           "timestamp": {
             "name": "Marca de tiempo"
@@ -348,24 +348,24 @@
             "name": "Estado"
           },
           "rate_limited_until": {
-            "name": "Límite de solicitudes hasta"
+            "name": "Solicitudes limitadas hasta"
           },
           "cloud_health": {
             "name": "Estado de la nube"
           },
           "weather_last_fetched_min_ago": {
-            "name": "Meteorología: última consulta (hace min)"
+            "name": "Meteorología: minutos desde la última consulta"
           },
           "presence_last_fetched_min_ago": {
-            "name": "Presencia: última consulta (hace min)"
+            "name": "Presencia: minutos desde la última consulta"
           },
           "mobile_devices_last_fetched_min_ago": {
-            "name": "Dispositivos móviles: última consulta (hace min)"
+            "name": "Dispositivos móviles: minutos desde la última consulta"
           }
         }
       },
       "api_reset": {
-        "name": "Reinicio de la API",
+        "name": "Reinicio de la cuota de la API",
         "state_attributes": {
           "time_until_reset": {
             "name": "Tiempo hasta el reinicio"
@@ -520,7 +520,7 @@
             "name": "Máxima prioridad"
           },
           "top_recommendation": {
-            "name": "La mejor recomendación"
+            "name": "Recomendación principal"
           },
           "zones_with_issues": {
             "name": "Zonas con problemas"
@@ -546,7 +546,7 @@
             "name": "Máxima prioridad"
           },
           "top_recommendation": {
-            "name": "La mejor recomendación"
+            "name": "Recomendación principal"
           },
           "insight_types": {
             "name": "Tipos de perspectivas"
@@ -653,7 +653,7 @@
             "name": "Hora de cruce prevista"
           },
           "is_cooling_prediction": {
-            "name": "Predicción de refrigeración"
+            "name": "Predicción de enfriamiento"
           }
         }
       },
@@ -687,7 +687,7 @@
             "name": "Recuento de ciclos"
           },
           "completed_count": {
-            "name": "Recuento de completados"
+            "name": "Ciclos completados"
           },
           "confidence_score": {
             "name": "Puntuación de confianza"
@@ -701,7 +701,7 @@
             "name": "Recuento de ciclos"
           },
           "completed_count": {
-            "name": "Recuento de completados"
+            "name": "Ciclos completados"
           },
           "confidence_score": {
             "name": "Puntuación de confianza"
@@ -721,7 +721,7 @@
             "name": "Recuento de ciclos"
           },
           "completed_count": {
-            "name": "Recuento de completados"
+            "name": "Ciclos completados"
           },
           "confidence_score": {
             "name": "Puntuación de confianza"
@@ -735,7 +735,7 @@
             "name": "Recuento de ciclos"
           },
           "completed_count": {
-            "name": "Recuento de completados"
+            "name": "Ciclos completados"
           },
           "recommendation": {
             "name": "Recomendación"
@@ -752,7 +752,7 @@
             "name": "Recuento de ciclos"
           },
           "completed_count": {
-            "name": "Recuento de completados"
+            "name": "Ciclos completados"
           }
         }
       },
@@ -786,7 +786,7 @@
           "temperature_source": {
             "name": "Fuente de temperatura",
             "state": {
-              "surface_estimation": "Estimación de la superficie",
+              "surface_estimation": "Temperatura superficial estimada",
               "room_average": "Media de la habitación",
               "unknown": "Desconocido"
             }
@@ -826,7 +826,7 @@
           "temperature_source": {
             "name": "Fuente de temperatura",
             "state": {
-              "surface_estimation": "Estimación de la superficie",
+              "surface_estimation": "Temperatura superficial estimada",
               "room_average": "Media de la habitación",
               "unknown": "Desconocido"
             }
@@ -901,8 +901,8 @@
           "calculation_method": {
             "name": "Método de cálculo",
             "state": {
-              "surface_estimation": "Estimación de la superficie",
-              "calibrated_surface": "Superficie calibrada",
+              "surface_estimation": "Temperatura superficial estimada",
+              "calibrated_surface": "Temperatura superficial calibrada",
               "room_average": "Media de la habitación",
               "unknown": "Desconocido"
             }
@@ -965,19 +965,19 @@
         "name": "Temperatura de salida de la caldera"
       },
       "boiler_output_temperature_time": {
-        "name": "Hora de la temperatura de salida de la caldera"
+        "name": "Hora de la lectura de temperatura de salida de la caldera"
       },
       "boiler_flow_temperature": {
         "name": "Temperatura de impulsión de la caldera"
       },
       "boiler_flow_temperature_time": {
-        "name": "Hora de la temperatura de impulsión de la caldera"
+        "name": "Hora de la lectura de temperatura de impulsión de la caldera"
       },
       "boiler_max_output_temperature": {
         "name": "Temperatura máxima de salida de la caldera"
       },
       "boiler_hot_water_present": {
-        "name": "Hay agua caliente"
+        "name": "Zona de agua caliente presente"
       },
       "boiler_device_type": {
         "name": "Tipo de dispositivo de la caldera"
@@ -992,16 +992,16 @@
         "name": "Dispositivo de caldera conectado"
       },
       "wc_target_flow_temp": {
-        "name": "Objetivo de compensación meteorológica"
+        "name": "Temperatura de impulsión objetivo (compensación meteorológica)"
       },
       "wc_status": {
         "name": "Estado de la compensación meteorológica"
       },
       "homekit_reads_saved": {
-        "name": "Lecturas de HomeKit ahorradas"
+        "name": "Lecturas ahorradas con HomeKit"
       },
       "homekit_writes_saved": {
-        "name": "Escrituras de HomeKit ahorradas"
+        "name": "Escrituras ahorradas con HomeKit"
       },
       "absolute_humidity": {
         "name": "Humedad absoluta",
@@ -1023,19 +1023,19 @@
       "data_age": {
         "state_attributes": {
           "zone_states_fetched_at": {
-            "name": "Última actualización de los estados de zona el"
+            "name": "Última actualización de los estados de zona"
           },
           "full_sync_fetched_at": {
-            "name": "Última sincronización completa realizada el"
+            "name": "Última sincronización completa"
           },
           "full_sync_age_minutes": {
             "name": "Tiempo transcurrido desde la última sincronización completa (minutos)"
           },
           "last_poll_skips": {
-            "name": "Motivos para omitir la última actualización"
+            "name": "Motivos por los que se omitió la última actualización"
           },
           "last_poll_skips_at": {
-            "name": "Última actualización omitida en"
+            "name": "Hora de la última actualización omitida"
           },
           "calls_today": {
             "name": "Solicitudes de API de hoy"
@@ -1044,7 +1044,7 @@
             "name": "Solicitudes de API contabilizadas en la cuota, por tipo (hoy)"
           }
         },
-        "name": "Actualidad de los datos en la nube"
+        "name": "Antigüedad de los datos de la nube"
       },
       "bridge_capabilities": {
         "name": "Capacidades"
@@ -1069,7 +1069,7 @@
             "name": "Presencia bloqueada"
           },
           "automatic_geofencing": {
-            "name": "Geocercas automáticas"
+            "name": "Geofencing automático"
           },
           "api_calls_per_change": {
             "name": "Llamadas a la API por cambio"
@@ -1141,7 +1141,7 @@
         "name": "Bloqueo para niños",
         "state_attributes": {
           "serial": {
-            "name": "Serie"
+            "name": "Número de serie"
           },
           "device_type": {
             "name": "Tipo de dispositivo"
@@ -1175,8 +1175,8 @@
   },
   "services": {
     "set_climate_timer": {
-      "name": "Programar temporizador climático",
-      "description": "Configure la calefacción o la refrigeración con un temporizador que se desactiva automáticamente tras el tiempo especificado o hasta el siguiente bloque del horario. Compatible con la integración integrada de Tado.",
+      "name": "Programar temporizador de climatización",
+      "description": "Configura la calefacción o la refrigeración con una anulación temporal que termina automáticamente tras la duración indicada o al comenzar el siguiente bloque del horario. Compatible con la integración de Tado incluida en Home Assistant.",
       "fields": {
         "temperature": {
           "name": "Temperatura",
@@ -1188,13 +1188,13 @@
         },
         "overlay": {
           "name": "Tipo de Overlay",
-          "description": "Cuándo finalizar la anulación. Utilice «next_time_block» para que finalice en el siguiente cambio automático de su horario de Tado, o «manual» para mantenerla hasta que reanude el horario. Si se configura, no es necesario especificar «time_period»."
+          "description": "Cuándo finalizar la anulación. Utiliza «next_time_block» para que finalice en el siguiente cambio automático de tu horario de Tado, o «manual» para mantenerla hasta que reanudes el horario. Si se configura, no es necesario especificar «time_period»."
         }
       }
     },
     "set_water_heater_timer": {
       "name": "Programar el temporizador del agua caliente",
-      "description": "Encienda el agua caliente con un temporizador y un ajuste de temperatura opcional.",
+      "description": "Enciende el agua caliente con un temporizador y un ajuste de temperatura opcional.",
       "fields": {
         "time_period": {
           "name": "Periodo de tiempo",
@@ -1207,8 +1207,8 @@
       }
     },
     "set_climate_temperature_offset": {
-      "name": "Ajustar el Offset de temperatura climática",
-      "description": "Configure el Offset de temperatura (calibración) de un dispositivo de climatización Tado. Compatible con la integración integrada de Tado.",
+      "name": "Ajustar el Offset de temperatura de climatización",
+      "description": "Configura el Offset de temperatura (calibración) de un dispositivo de climatización Tado. Compatible con la integración de Tado incluida en Home Assistant.",
       "fields": {
         "offset": {
           "name": "Offset",
@@ -1218,7 +1218,7 @@
     },
     "add_meter_reading": {
       "name": "Añadir lectura de contador",
-      "description": "Añada una lectura del contador de energía para Energy IQ. Admite especificar la fecha para lecturas históricas (mejora de Tado CE).",
+      "description": "Añade una lectura del contador de energía para Energy IQ. Admite especificar la fecha para lecturas históricas (mejora de Tado CE).",
       "fields": {
         "reading": {
           "name": "Lectura",
@@ -1232,7 +1232,7 @@
     },
     "identify_device": {
       "name": "Identificar dispositivo",
-      "description": "Haga que un dispositivo Tado haga parpadear su LED para ayudar a identificarlo.",
+      "description": "Hace parpadear el LED de un dispositivo Tado para ayudar a identificarlo.",
       "fields": {
         "device_serial": {
           "name": "Número de serie del dispositivo",
@@ -1241,8 +1241,8 @@
       }
     },
     "set_climate_away_configuration": {
-      "name": "Configurar ausencia del clima",
-      "description": "Configure qué temperatura usar cuando todos están fuera de casa.",
+      "name": "Configurar climatización durante la ausencia",
+      "description": "Configura qué temperatura usar cuando todos están fuera de casa.",
       "fields": {
         "mode": {
           "name": "Modo",
@@ -1259,34 +1259,34 @@
       }
     },
     "get_climate_temperature_offset": {
-      "name": "Obtener Offset de temperatura del clima",
-      "description": "Obtenga el Offset de temperatura actual (calibración) de un dispositivo de climatización Tado. Devuelve el valor del Offset para usarlo en automatizaciones."
+      "name": "Obtener Offset de temperatura de climatización",
+      "description": "Obtiene el Offset de temperatura actual (calibración) de un dispositivo de climatización Tado. Devuelve el valor del Offset para usarlo en automatizaciones."
     },
     "activate_climate_open_window": {
-      "name": "Activar ventana abierta del clima (Auto-Assist)",
-      "description": "Confirme una ventana abierta que Tado ya haya detectado, igual que al pulsar el icono en la aplicación de Tado. Solo funciona cuando la detección integrada de Tado ha señalado un evento de ventana abierta. Para activar el modo de ventana abierta desde sensores externos, utilice en su lugar «Establecer modo ventana abierta del clima»."
+      "name": "Activar ventana abierta de climatización (Auto-Assist)",
+      "description": "Confirma una ventana abierta que Tado ya haya detectado, igual que al pulsar el icono en la aplicación de Tado. Solo funciona cuando la detección integrada de Tado ha señalado un evento de ventana abierta. Para activar el modo de ventana abierta desde sensores externos, utiliza en su lugar «Establecer modo ventana abierta de climatización»."
     },
     "deactivate_climate_open_window": {
-      "name": "Desactivar ventana abierta del clima",
-      "description": "Cancele una ventana abierta que Tado haya detectado por sí mismo, o una que haya confirmado con «Activar ventana abierta del clima», y reanude la calefacción o la refrigeración normal. Esto no desactiva «Establecer modo ventana abierta del clima». Ese modo escribe un Overlay de protección contra heladas, así que desactívelo con «Reanudar horario climático» o «Restaurar estado anterior climático»."
+      "name": "Desactivar ventana abierta de climatización",
+      "description": "Cancela una ventana abierta que Tado haya detectado por sí mismo o que hayas confirmado con «Activar ventana abierta de climatización», y reanuda la calefacción o la refrigeración normal. Esto no desactiva «Establecer modo ventana abierta de climatización». Ese modo aplica un Overlay de protección contra heladas, así que desactívalo con «Reanudar horario de climatización» o «Restaurar estado anterior de climatización»."
     },
     "set_climate_open_window_mode": {
-      "name": "Establecer modo ventana abierta del clima",
-      "description": "Activa el modo «ventana abierta» a partir de sensores externos (Zigbee, sensores de contacto Z-Wave, etc.). Pone la zona a la temperatura de protección contra heladas, sin necesidad de la detección de Tado. El período de tiempo predeterminado es el tiempo de espera de Open Window Detection de la zona o, si no está configurado, 15 minutos.",
+      "name": "Establecer modo ventana abierta de climatización",
+      "description": "Activa el modo «ventana abierta» a partir de sensores externos (Zigbee, sensores de contacto Z-Wave, etc.). Pone la zona a la temperatura de protección contra heladas, sin necesidad de la detección de Tado. El periodo de tiempo predeterminado es el tiempo de espera de Open Window Detection de la zona o, si no está configurado, 15 minutos.",
       "fields": {
         "time_period": {
-          "name": "Período de tiempo",
-          "description": "Tiempo durante el que se mantendrá activo el modo «ventana abierta», expresado en horas:minutos:segundos (de 00:01:00 a 01:00:00). Utilice 00:00:00 para que permanezca activo hasta que reanude el horario de la zona. El valor predeterminado es el tiempo de espera de Open Window Detection de Tado para esa zona."
+          "name": "Periodo de tiempo",
+          "description": "Tiempo durante el que se mantendrá activo el modo «ventana abierta», expresado en horas:minutos:segundos (de 00:01:00 a 01:00:00). Utiliza 00:00:00 para que permanezca activo hasta que reanudes el horario de la zona. El valor predeterminado es el tiempo de espera de Open Window Detection de Tado para esa zona."
         }
       }
     },
     "turn_off_all_climate_zones": {
-      "name": "Apagar todas las habitaciones climáticas",
-      "description": "Ponga cada zona climática (calefacción + aire acondicionado) en un Overlay manual de apagado. Equivale al botón «Apagar todas las habitaciones» de la aplicación de Tado. Los horarios permanecen suprimidos hasta que reanude manualmente cada zona."
+      "name": "Apagar la climatización de todas las habitaciones",
+      "description": "Aplica a cada zona de climatización (calefacción y aire acondicionado) un Overlay manual de apagado. Equivale al botón «Apagar todas las habitaciones» de la aplicación de Tado. Los horarios quedan suspendidos hasta que reanudes manualmente cada zona."
     },
     "set_climate_schedule_temperature": {
-      "name": "Ajustar la temperatura programada del clima",
-      "description": "Configure la temperatura objetivo de una zona mediante una automatización, como un calendario de vacaciones, sin que Smart Valve Control la interprete como una anulación manual. Smart Valve Control seguirá trabajando para alcanzar ese objetivo y retomará su horario habitual en el siguiente cambio de bloque.",
+      "name": "Ajustar la temperatura programada de climatización",
+      "description": "Configura la temperatura objetivo de una zona mediante una automatización, como un calendario de vacaciones, sin que Smart Valve Control la interprete como una anulación manual. Smart Valve Control seguirá trabajando para alcanzar ese objetivo y retomará el horario habitual en el siguiente cambio de bloque.",
       "fields": {
         "temperature": {
           "name": "Temperatura",
@@ -1294,17 +1294,17 @@
         },
         "overlay": {
           "name": "Tipo de Overlay",
-          "description": "Cuándo finalizar la anulación. Utilice «next_time_block» para que finalice en el siguiente cambio automático de su horario de Tado, o «manual» para mantenerla hasta que reanude el horario."
+          "description": "Cuándo finalizar la anulación. Utiliza «next_time_block» para que finalice en el siguiente cambio automático de tu horario de Tado, o «manual» para mantenerla hasta que reanudes el horario."
         },
         "force_override": {
           "name": "Anulación forzada",
-          "description": "Está desactivada por defecto, por lo que cualquier cambio manual que haya realizado en el control deslizante se mantendrá. Actívela si quiere que una automatización tenga prioridad sobre un cambio manual, como un horario festivo que debe prevalecer."
+          "description": "Está desactivada por defecto, por lo que cualquier cambio manual que hayas realizado en el control deslizante se mantendrá. Actívala si quieres que una automatización tenga prioridad sobre un cambio manual, como un horario festivo que debe prevalecer."
         }
       }
     },
     "refresh": {
       "name": "Actualizar",
-      "description": "Recupere ahora un tipo de datos de Tado, sin tener en cuenta su intervalo mínimo de actualización. Elija el tipo en el campo «Datos que hay que actualizar». Para los usuarios que gestionan su propio ritmo de actualización mediante una automatización; el límite mínimo de sondeo automático sigue protegiendo su cuota de API el resto del tiempo.",
+      "description": "Consulta ahora un tipo de datos de Tado, sin esperar a que transcurra su intervalo mínimo de actualización. Elige el tipo en el campo «Datos que hay que actualizar». Está pensado para quienes gestionan su propio ritmo de actualización mediante una automatización; el intervalo mínimo del sondeo automático sigue protegiendo tu cuota de API el resto del tiempo.",
       "fields": {
         "data": {
           "name": "Datos que hay que actualizar",
@@ -1314,10 +1314,10 @@
     },
     "get_flow_temperature_settings": {
       "name": "Leer ajuste de temperatura de impulsión",
-      "description": "Lee el ajuste de temperatura de impulsión máxima que Tado almacena para un sistema de calefacción OpenTherm. No se modifica nada. Utiliza una llamada a la API y devuelve un estado, además del ajuste tal y como lo envía Tado, con los números de serie abreviados. Un hogar sin sistema OpenTherm devuelve «no aplicable»."
+      "description": "Lee el ajuste de temperatura de impulsión máxima que Tado almacena para un sistema de calefacción OpenTherm. No se modifica nada. Utiliza una llamada a la API y devuelve un estado, además del ajuste tal y como lo envía Tado, con los números de serie abreviados. Si el hogar no tiene un sistema OpenTherm, el estado devuelto es «not_applicable» (no aplicable)."
     },
     "set_climate_active_timetable": {
-      "name": "Establecer esquema de horario activo del clima",
+      "name": "Establecer esquema de horario activo de climatización",
       "description": "Cambia el esquema de horario (1 día, 3 días o 7 días) que sigue una zona de calefacción o aire acondicionado. Después, el horario de la zona se vuelve a cargar desde Tado si ya estaba cargado.",
       "fields": {
         "timetable": {
@@ -1327,24 +1327,24 @@
       }
     },
     "resume_climate_schedule": {
-      "name": "Reanudar horario climático",
-      "description": "Elimine cualquier anulación manual en una sala con calefacción o aire acondicionado y vuelva al horario automático."
+      "name": "Reanudar horario de climatización",
+      "description": "Elimina cualquier anulación manual en una habitación con calefacción o aire acondicionado y vuelve al horario automático."
     },
     "resume_water_heater_schedule": {
       "name": "Reanudar horario del agua caliente",
-      "description": "Elimine cualquier anulación manual en la zona de agua caliente y vuelva al horario automático."
+      "description": "Elimina cualquier anulación manual en la zona de agua caliente y vuelve al horario automático."
     },
     "get_climate_schedule": {
-      "name": "Obtener horario del clima",
-      "description": "Devuelve el horario de una zona de calefacción tal como lo tiene guardado Tado CE. La respuesta incluye el esquema de horario, los bloques de cada tipo de día y los días que no se pudieron cargar. No realiza ninguna llamada a Tado, así que pulse primero Actualizar horario si el horario cambió en la aplicación de Tado."
+      "name": "Obtener horario de climatización",
+      "description": "Devuelve el horario de una zona de calefacción tal como lo tiene guardado Tado CE. La respuesta incluye el esquema de horario, los bloques de cada tipo de día y los días que no se pudieron cargar. No realiza ninguna llamada a Tado, así que pulsa primero Actualizar horario si el horario cambió en la aplicación de Tado."
     },
     "set_climate_schedule_blocks": {
-      "name": "Establecer bloques del horario del clima",
-      "description": "Sustituye los bloques de un tipo de día del esquema de horario activo de una zona de calefacción. Los bloques deben cubrir todo el día, empezar a las 00:00 y terminar a las 00:00, con horas en una cuadrícula de 15 minutos. Una temperatura es un número en pasos de 0,5 entre el mínimo y el máximo de la zona, o off. Después el horario se vuelve a cargar desde Tado y se devuelve como respuesta. Solo para zonas de calefacción.",
+      "name": "Establecer bloques del horario de climatización",
+      "description": "Sustituye los bloques de un tipo de día del esquema de horario activo de una zona de calefacción. Los bloques deben cubrir todo el día, empezar a las 00:00 y terminar a las 00:00, con horas en intervalos de 15 minutos. La temperatura debe ser un número en incrementos de 0,5 grados entre el mínimo y el máximo de la zona, o el texto off. Después, el horario se vuelve a cargar desde Tado y se devuelve como respuesta. Solo para zonas de calefacción.",
       "fields": {
         "day_type": {
           "name": "Tipo de día",
-          "description": "El tipo de día que se sustituirá. Debe pertenecer al esquema de horario activo de la zona, que es de lunes a domingo en un esquema de 1 día, de lunes a viernes, sábado o domingo en un esquema de 3 días, o un solo día de la semana en un esquema de 7 días."
+          "description": "El tipo de día que se sustituirá. Debe pertenecer al esquema de horario activo de la zona: el grupo de lunes a domingo para un esquema de 1 día; el grupo de lunes a viernes, el sábado o el domingo para uno de 3 días; o un día concreto de la semana para uno de 7 días."
         },
         "blocks": {
           "name": "Bloques",
@@ -1353,18 +1353,18 @@
       }
     },
     "restore_climate_previous_state": {
-      "name": "Restaurar estado anterior climático",
-      "description": "Restaure una sala con calefacción o aire acondicionado a su estado anterior a la última operación de Overlay. Si no existe ningún estado capturado, se reanuda el horario."
+      "name": "Restaurar estado anterior de climatización",
+      "description": "Restaura una habitación con calefacción o aire acondicionado a su estado anterior a la última operación de Overlay. Si no existe ningún estado capturado, se reanuda el horario."
     },
     "restore_water_heater_previous_state": {
       "name": "Restaurar estado anterior del agua caliente",
-      "description": "Restaure la zona de agua caliente a su estado anterior a la última operación de Overlay. Si no existe ningún estado capturado, se reanuda el horario."
+      "description": "Restaura la zona de agua caliente a su estado anterior a la última operación de Overlay. Si no existe ningún estado capturado, se reanuda el horario."
     }
   },
   "selector": {
     "mold_risk_window_type": {
       "options": {
-        "single_pane": "Vidrio simple (U=5,0 W/m²K)",
+        "single_pane": "Acristalamiento simple (U=5,0 W/m²K)",
         "double_pane": "Doble acristalamiento (U=2,7 W/m²K)",
         "triple_pane": "Triple acristalamiento (U=1,0 W/m²K)",
         "passive_house": "Casa pasiva (U=0,8 W/m²K)"
@@ -1482,16 +1482,16 @@
       "message": "Dispositivo {device_serial} encontrado, pero su entrada de configuración no está cargada"
     },
     "device_not_found": {
-      "message": "Dispositivo {device_serial} no encontrado en el registro de dispositivos. Compruebe que el número de serie sea correcto."
+      "message": "Dispositivo {device_serial} no encontrado en el registro de dispositivos. Comprueba que el número de serie sea correcto."
     },
     "no_entries_loaded": {
       "message": "No hay entradas Tado CE cargadas"
     },
     "multiple_entries": {
-      "message": "Hay varios hogares de Tado configurados ({home_ids}). Utilice un servicio que apunte a una entidad concreta para dirigirlo al hogar correcto."
+      "message": "Hay varios hogares de Tado configurados ({home_ids}). Utiliza un servicio que apunte a una entidad concreta para dirigirlo al hogar correcto."
     },
     "api_quota_critically_low": {
-      "message": "Cuota de API críticamente baja: acción bloqueada para preservar la reserva de arranque. Espere a que se restablezca la API."
+      "message": "Cuota de API críticamente baja: acción bloqueada para preservar la reserva de arranque. Espera a que se reinicie la cuota de la API."
     },
     "water_heater_not_found": {
       "message": "Entidad de calentador de agua no encontrada: {entity_id}"
@@ -1503,7 +1503,7 @@
       "message": "No se ha podido configurar el temporizador de {duration} min para {zone_name}: {error}"
     },
     "offset_write_failed": {
-      "message": "No se ha podido establecer el Offset de temperatura para «{entity_id}»: no todos los {device_count} dispositivos han aceptado la escritura, por lo que el Offset no ha cambiado en Tado CE. Compruebe que los dispositivos estén conectados e inténtelo de nuevo."
+      "message": "No se ha podido establecer el Offset de temperatura para «{entity_id}»: no todos los {device_count} dispositivos han aceptado la escritura, por lo que el Offset no ha cambiado en Tado CE. Comprueba que los dispositivos estén conectados e inténtalo de nuevo."
     },
     "timer_set_all_zones_failed": {
       "message": "No se ha podido configurar el temporizador. Motivo: {reasons}"
@@ -1512,13 +1512,13 @@
       "message": "No se han encontrado zonas de calefacción ni de aire acondicionado en este hogar de Tado, por lo que no hay nada que apagar."
     },
     "turn_off_all_zones_failed": {
-      "message": "No se ha podido desactivar ninguna zona. La nube de Tado ha rechazado o no ha respondido a todas las llamadas de este ciclo. Motivos: {reasons}. Compruebe la cuota de la API de la integración o vuelva a intentarlo."
+      "message": "No se ha podido apagar ninguna zona. La nube de Tado ha rechazado todas las llamadas de este ciclo o no ha respondido a ellas. Motivos: {reasons}. Comprueba la cuota de la API de la integración o vuelve a intentarlo."
     },
     "auth_required": {
-      "message": "Se requiere autenticación de Tado. Vuelva a autenticar la integración."
+      "message": "Se requiere autenticación de Tado. Vuelve a autenticar la integración."
     },
     "rate_limited": {
-      "message": "La API de Tado ha alcanzado su límite de solicitudes. Inténtelo de nuevo en {retry_after_minutes} min."
+      "message": "La API de Tado ha alcanzado su límite de solicitudes. Inténtalo de nuevo en {retry_after_minutes} min."
     },
     "ac_set_temperature_failed": {
       "message": "A/A {zone_name}: error al ajustar la temperatura"
@@ -1551,40 +1551,40 @@
       "message": "No se ha podido configurar la temperatura máxima de salida de la caldera"
     },
     "cloud_blocked": {
-      "message": "Tado está bloqueando las solicitudes procedentes de esta conexión por el momento. Espere unos minutos y vuelva a intentarlo; no es necesario volver a iniciar sesión."
+      "message": "Tado está bloqueando las solicitudes procedentes de esta conexión por el momento. Espera unos minutos y vuelve a intentarlo; no es necesario volver a iniciar sesión."
     },
     "schedule_not_cached": {
-      "message": "Tado CE no tiene ningún horario guardado para {entity_id}. Pulse Actualizar horario e inténtelo de nuevo."
+      "message": "Tado CE no tiene ningún horario guardado para {entity_id}. Pulsa Actualizar horario e inténtalo de nuevo."
     },
     "schedule_write_heating_only": {
-      "message": "Establecer bloques del horario del clima solo funciona en zonas de calefacción, y {entity_id} no es una."
+      "message": "Establecer bloques del horario de climatización solo funciona en zonas de calefacción, y {entity_id} no es una."
     },
     "set_schedule_blocks_failed": {
-      "message": "Establecer bloques del horario del clima ha fallado para {entity_id}. El horario no ha cambiado. Inténtelo de nuevo."
+      "message": "Establecer bloques del horario de climatización ha fallado para {entity_id}. El horario no ha cambiado. Inténtalo de nuevo."
     },
     "cloud_write_unknown_reading": {
-      "message": "Tado no respondió a tiempo, así que no se sabe si la lectura se guardó. Compruebe la lectura en la aplicación de Tado antes de enviarla de nuevo."
+      "message": "Tado no respondió a tiempo, así que no se sabe si la lectura se guardó. Comprueba la lectura en la aplicación de Tado antes de enviarla de nuevo."
     },
     "cloud_write_unknown": {
-      "message": "Tado no respondió a tiempo, así que Tado CE no puede saber si el cambio se guardó. Compruebe el valor en la aplicación de Tado antes de volver a intentarlo."
+      "message": "Tado no respondió a tiempo, así que Tado CE no puede saber si el cambio se guardó. Comprueba el valor en la aplicación de Tado antes de volver a intentarlo."
     },
     "schedule_day_type_not_in_timetable": {
       "message": "El esquema de horario activo de {entity_id} es {timetable} y tiene los tipos de día {day_types}. {day_type} no es uno de ellos."
     },
     "schedule_blocks_empty": {
-      "message": "Indique al menos un bloque para {entity_id}."
+      "message": "Indica al menos un bloque para {entity_id}."
     },
     "schedule_block_unknown_key": {
-      "message": "El bloque {block} de {entity_id} tiene una clave no permitida, {key}. Use solo start, end, temperature y geolocation_override."
+      "message": "El bloque {block} de {entity_id} tiene una clave no permitida, {key}. Usa solo start, end, temperature y geolocation_override."
     },
     "schedule_block_field_missing": {
       "message": "El bloque {block} de {entity_id} no tiene {field}."
     },
     "schedule_time_invalid": {
-      "message": "El bloque {block} de {entity_id} tiene {value} como {field}. Use el formato HH:MM, por ejemplo 07:30."
+      "message": "El bloque {block} de {entity_id} tiene {value} como {field}. Usa el formato HH:MM, por ejemplo 07:30."
     },
     "schedule_time_off_grid": {
-      "message": "El bloque {block} de {entity_id} tiene {value} como {field}. Las horas deben estar en una cuadrícula de 15 minutos, es decir, en los minutos 00, 15, 30 o 45."
+      "message": "El bloque {block} de {entity_id} tiene {value} como {field}. Las horas deben ajustarse a intervalos de 15 minutos, es decir, a los minutos 00, 15, 30 o 45 de cada hora."
     },
     "schedule_first_block_start": {
       "message": "El primer bloque de {entity_id} empieza a las {value}. Debe empezar a las 00:00."
@@ -1599,10 +1599,10 @@
       "message": "El bloque {block} de {entity_id} empieza a las {start}, que no es donde termina el bloque anterior. Los bloques deben sucederse sin huecos ni solapamientos."
     },
     "schedule_temperature_invalid": {
-      "message": "El bloque {block} de {entity_id} tiene {value} como temperatura. Use un número o el texto off."
+      "message": "El bloque {block} de {entity_id} tiene {value} como temperatura. Usa un número o el texto off."
     },
     "schedule_temperature_step": {
-      "message": "El bloque {block} de {entity_id} tiene {value} como temperatura. Use pasos de 0,5 grados."
+      "message": "El bloque {block} de {entity_id} tiene {value} como temperatura. Usa pasos de 0,5 grados."
     },
     "schedule_temperature_out_of_range": {
       "message": "El bloque {block} de {entity_id} tiene {value} como temperatura. La zona acepta de {minimum} a {maximum} grados."
@@ -1611,16 +1611,16 @@
       "message": "El bloque {block} de {entity_id} tiene un geolocation_override que no es true ni false."
     },
     "set_active_timetable_failed": {
-      "message": "«Establecer esquema de horario activo del clima» ha fallado para {entity_id}. La nube no ha confirmado el nuevo horario, por lo que la zona mantiene el actual. Inténtelo de nuevo."
+      "message": "«Establecer esquema de horario activo de climatización» ha fallado para {entity_id}. La nube no ha confirmado el nuevo esquema de horario, por lo que la zona mantiene el actual. Inténtalo de nuevo."
     },
     "cloud_read_failed": {
-      "message": "La nube de Tado no ha devuelto los datos. Inténtelo de nuevo."
+      "message": "La nube de Tado no ha devuelto los datos. Inténtalo de nuevo."
     },
     "cloud_write_failed": {
-      "message": "Es posible que el cambio no haya llegado a Tado: o bien se rechazó, o bien Tado no respondió a tiempo. Compruebe la zona en la aplicación de Tado antes de repetirlo."
+      "message": "Es posible que el cambio no haya llegado a Tado: o bien se rechazó, o bien Tado no respondió a tiempo. Comprueba la zona en la aplicación de Tado antes de repetirlo."
     },
     "zone_without_device": {
-      "message": "{entity_id} no tiene ningún dispositivo Tado que informe de una desviación de temperatura."
+      "message": "{entity_id} no tiene ningún dispositivo Tado que informe de un Offset de temperatura."
     },
     "feature_not_enabled": {
       "message": "No hay nada que actualizar: la configuración de Tado CE correspondiente a «{feature}» está desactivada."
@@ -1636,63 +1636,63 @@
     },
     "svc_sensor_missing": {
       "title": "Smart Valve Control desactivado para {zone_name}",
-      "description": "Smart Valve Control ({mode}) de **{zone_name}** requiere un sensor de temperatura externo, pero no hay ninguno configurado.\n\nSmart Valve Control está desactivado para esta zona hasta que elija un sensor.\n\n**Para volver a activarlo:**\n\nVaya a **Ajustes → Dispositivos y servicios → Tado CE → Configurar → Configuración de zonas → {zone_name} → Sensores externos y control de válvulas** y elija un sensor de temperatura."
+      "description": "Smart Valve Control ({mode}) de **{zone_name}** requiere un sensor de temperatura externo, pero no hay ninguno configurado.\n\nSmart Valve Control está desactivado para esta zona hasta que elijas un sensor.\n\n**Para volver a activarlo:**\n\nVe a **Ajustes → Dispositivos y servicios → Tado CE → Configurar → Configuración de zonas → {zone_name} → Sensores externos y control de válvulas** y elige un sensor de temperatura."
     },
     "rate_limited": {
-      "title": "Tado CE: Nube con límite de solicitudes",
+      "title": "Tado CE: límite de solicitudes a la nube alcanzado",
       "description": "La API en la nube de Tado ha alcanzado su límite de solicitudes para el hogar **{home_id}**. El sondeo se reanudará en {retry_after_minutes} minutos."
     },
     "homekit_pairing_invalid": {
       "title": "Se ha perdido el emparejamiento con HomeKit",
-      "description": "El emparejamiento de su Bridge de Tado con HomeKit ya no es válido; es posible que se haya restablecido a los valores de fábrica. Tado CE funciona en modo «solo en la nube» hasta que vuelva a emparejarlo.\n\nPara volver a emparejarlo: Ajustes → Tado CE → Configurar → Ajustes avanzados → HomeKit; a continuación, marque «Emparejar de nuevo» e introduzca el código de configuración de 8 dígitos de su Bridge."
+      "description": "El emparejamiento de tu Bridge de Tado con HomeKit ya no es válido; es posible que se haya restablecido a los valores de fábrica. Tado CE funciona en modo «solo en la nube» hasta que vuelvas a emparejarlo.\n\nPara volver a emparejarlo: Ajustes → Tado CE → Configurar → Ajustes avanzados → HomeKit; a continuación, marca «Emparejar de nuevo» e introduce el código de configuración de 8 dígitos de tu Bridge."
     },
     "unsupported_upgrade_path": {
-      "title": "Tado CE: instale primero una versión 4.1.0 o posterior",
-      "description": "El hogar **{home_id}** no puede actualizarse directamente a esta versión porque su configuración está guardada en un formato anterior que la versión 5.0.0 no admite.\n\nPara conservar su configuración: instale cualquier versión de Tado CE **v4.1.0 o posterior**, reinicie Home Assistant una vez para que actualice los datos almacenados y, a continuación, actualice a esta versión.\n\nNo se ha modificado ni eliminado nada, por lo que volver a esa versión es seguro."
+      "title": "Tado CE: instala primero una versión 4.1.0 o posterior",
+      "description": "El hogar **{home_id}** no puede actualizarse directamente a esta versión porque tu configuración está guardada en un formato anterior que la versión 5.0.0 no admite.\n\nPara conservar tu configuración: instala cualquier versión de Tado CE **v4.1.0 o posterior**, reinicia Home Assistant una vez para que actualice los datos almacenados y, a continuación, actualiza a esta versión.\n\nNo se ha modificado ni eliminado nada, por lo que volver a esa versión es seguro."
     },
     "zone_reassigned": {
       "title": "Se han restablecido los ajustes de una zona",
-      "description": "Tado ha reutilizado un identificador de zona para otra habitación. La configuración de Smart Valve Control, la vinculación del sensor externo y los límites de temperatura que se habían configurado para la habitación anterior se han borrado de la zona {zone_id}, ya que ya no son válidos para la nueva. Vuelva a introducirlos en **Configuración de zonas** si la nueva habitación los necesita."
+      "description": "Tado ha reutilizado un identificador de zona para otra habitación. La configuración de Smart Valve Control, la vinculación del sensor externo y los límites de temperatura que se habían configurado para la habitación anterior se han borrado de la zona {zone_id}, ya que ya no son válidos para la nueva. Vuelve a introducirlos en **Configuración de zonas** si la nueva habitación los necesita."
     },
     "cloud_blocked": {
       "title": "Tado CE: Tado está bloqueando las solicitudes",
-      "description": "Tado sigue rechazando las solicitudes del hogar **{home_id}**. No se trata de un problema de inicio de sesión, por lo que no es necesario que vuelva a iniciar sesión. Tado CE sigue intentándolo y este aviso desaparecerá por sí solo en cuanto Tado responda. También puede llamar al servicio `tado_ce.refresh` para volver a intentarlo ahora."
+      "description": "Tado sigue rechazando las solicitudes del hogar **{home_id}**. No se trata de un problema de inicio de sesión, por lo que no es necesario que vuelvas a iniciar sesión. Tado CE sigue intentándolo y este aviso desaparecerá por sí solo en cuanto Tado responda. También puedes llamar al servicio `tado_ce.refresh` para volver a intentarlo ahora."
     },
     "battery_low": {
       "title": "Tado CE: batería baja en «{zone_name}»",
-      "description": "Aviso de batería baja emitido por: {devices}.\n\nCambie las pilas ({battery_type}) en un plazo de 1 a 2 semanas.\n\nHasta que se cambien las pilas, es posible que la habitación no se caliente como debería. El sensor de batería de cada dispositivo en Home Assistant muestra la lectura propia de ese dispositivo. Este aviso desaparece por sí solo en cuanto los dispositivos indiquen de nuevo una batería normal."
+      "description": "Aviso de batería baja emitido por: {devices}.\n\nCambia las pilas ({battery_type}) en un plazo de 1 a 2 semanas.\n\nHasta que se cambien las pilas, es posible que la habitación no se caliente como debería. El sensor de batería de cada dispositivo en Home Assistant muestra la lectura propia de ese dispositivo. Este aviso desaparece por sí solo en cuanto los dispositivos indiquen de nuevo una batería normal."
     },
     "battery_critical": {
       "title": "Tado CE: batería baja en «{zone_name}»",
-      "description": "Aviso de batería críticamente baja emitido por: {devices}.\n\nCambie hoy mismo las pilas ({battery_type}), ya que el dispositivo podría dejar de funcionar.\n\nHasta que se cambien las pilas, es posible que la habitación no se caliente como debería. El sensor de batería de cada dispositivo en Home Assistant muestra la lectura propia de ese dispositivo. Este aviso desaparece por sí solo en cuanto los dispositivos indiquen de nuevo una batería normal."
+      "description": "Aviso de nivel de batería crítico emitido por: {devices}.\n\nCambia hoy mismo las pilas ({battery_type}), ya que el dispositivo podría dejar de funcionar.\n\nHasta que se cambien las pilas, es posible que la habitación no se caliente como debería. El sensor de batería de cada dispositivo en Home Assistant muestra la lectura propia de ese dispositivo. Este aviso desaparece por sí solo en cuanto los dispositivos indiquen de nuevo una batería normal."
     },
     "battery_offline": {
       "title": "Tado CE: batería baja en «{zone_name}»",
-      "description": "Aviso de batería baja emitido por: {devices}.\n\nUn dispositivo de esta habitación está sin conexión desde el {offline_date} y su última lectura de batería era baja o crítica. Cambie las pilas ({battery_type}) y compruebe que el dispositivo vuelve a conectarse.\n\nHasta que se cambien las pilas, es posible que la habitación no se caliente como debería. El sensor de batería de cada dispositivo en Home Assistant muestra la lectura propia de ese dispositivo. Este aviso desaparece por sí solo en cuanto los dispositivos indiquen de nuevo una batería normal."
+      "description": "Aviso de batería baja emitido por: {devices}.\n\nUn dispositivo de esta habitación está sin conexión desde el {offline_date} y su última lectura de batería era baja o crítica. Cambia las pilas ({battery_type}) y comprueba que el dispositivo vuelve a conectarse.\n\nHasta que se cambien las pilas, es posible que la habitación no se caliente como debería. El sensor de batería de cada dispositivo en Home Assistant muestra la lectura propia de ese dispositivo. Este aviso desaparece por sí solo en cuanto los dispositivos indiquen de nuevo una batería normal."
     }
   },
   "config": {
     "step": {
       "user": {
         "title": "Configuración de Tado CE",
-        "description": "Elija cómo autenticarse con Tado.",
+        "description": "Elige cómo autenticarte con Tado.",
         "menu_options": {
-          "device_auth": "Autorización del dispositivo (recomendado)",
+          "device_auth": "Autorización del dispositivo (recomendada)",
           "manual_token": "Token manual (avanzado)"
         }
       },
       "device_auth": {
-        "title": "Autorización de dispositivos",
-        "description": "Haga clic en Enviar para iniciar el proceso de autorización."
+        "title": "Autorización del dispositivo",
+        "description": "Haz clic en Enviar para iniciar el proceso de autorización."
       },
       "manual_token": {
         "title": "Token manual",
-        "description": "Pegue un token de actualización de Tado para autenticarse. Utilice esta opción cuando el proceso habitual de autorización del dispositivo no funcione. Para obtener un token: inicie sesión en {tado_web_app_url}, abra las herramientas de desarrollo de su navegador (F12) → Aplicación → Almacenamiento local → {tado_web_app} → busque y copie el valor `refresh_token`.",
+        "description": "Pega un token de actualización de Tado para autenticarte. Utiliza esta opción cuando el proceso habitual de autorización del dispositivo no funcione. Para obtener un token: inicia sesión en {tado_web_app_url}, abre las herramientas de desarrollo de tu navegador (F12) → Aplicación → Almacenamiento local → {tado_web_app} → busca y copia el valor `refresh_token`.",
         "data": {
           "refresh_token": "Token de actualización"
         },
         "data_description": {
-          "refresh_token": "Pegue el valor de refresh_token de la aplicación web de Tado"
+          "refresh_token": "Pega el valor de refresh_token de la aplicación web de Tado"
         }
       },
       "authorize": {
@@ -1700,11 +1700,11 @@
       },
       "authorize_failed": {
         "title": "Inicio de sesión de Tado sin completar",
-        "description": "Tado no ha confirmado el inicio de sesión. Haga clic en Enviar para intentarlo de nuevo."
+        "description": "Tado no ha confirmado el inicio de sesión. Selecciona Enviar para intentarlo de nuevo."
       },
       "select_home": {
         "title": "Seleccionar hogar",
-        "description": "Se han detectado varios hogares de Tado. Elija el que quiera supervisar. Cada hogar es una entrada de integración independiente, por lo que puede añadir los demás más adelante.",
+        "description": "Se han detectado varios hogares de Tado. Elige el que quieras supervisar. Cada hogar es una entrada de integración independiente, por lo que puedes añadir los demás más adelante.",
         "data": {
           "home": "Hogar"
         },
@@ -1714,49 +1714,49 @@
       },
       "reauth_confirm": {
         "title": "Reautenticar Tado CE",
-        "description": "Su autenticación de Tado ha caducado. Haga clic en Enviar para iniciar la reautenticación."
+        "description": "Tu autenticación de Tado ha caducado. Haz clic en Enviar para iniciar la reautenticación."
       },
       "reauth_authorize": {
         "title": "Autorizar Tado"
       },
       "reconfigure": {
         "title": "Reautenticar Tado CE",
-        "description": "Haga clic en Enviar para iniciar la reautenticación. Esto actualizará sus credenciales de Tado sin eliminar la integración."
+        "description": "Haz clic en Enviar para iniciar la reautenticación. Esto actualizará tus credenciales de Tado sin eliminar la integración."
       },
       "reconfigure_authorize": {
         "title": "Autorizar Tado"
       },
       "reconfigure_select_home": {
         "title": "Seleccionar hogar",
-        "description": "Su hogar original de Tado ya no está en esta cuenta. Elija el hogar que debe supervisar esta entrada.",
+        "description": "Tu hogar original de Tado ya no está en esta cuenta. Elige el hogar que debe supervisar esta entrada.",
         "data": {
           "home": "Hogar"
         }
       }
     },
     "progress": {
-      "wait_for_tado": "**[Haga clic aquí para iniciar sesión en Tado]({url})**\n\nInicie sesión en su cuenta de Tado y apruebe la conexión. Esta página continúa sola cuando Tado lo confirma, así que no hay nada que pulsar aquí."
+      "wait_for_tado": "**[Haz clic aquí para iniciar sesión en Tado]({url})**\n\nInicia sesión en tu cuenta de Tado y aprueba la conexión. Esta página avanzará automáticamente cuando Tado lo confirme, así que no tienes que pulsar nada aquí."
     },
     "abort": {
       "already_configured": "Este hogar de Tado ya está configurado en Tado CE.",
-      "timeout": "La autorización ha caducado. Inténtelo de nuevo.",
-      "no_homes": "No se han encontrado hogares Tado para esta cuenta.",
-      "wrong_home": "Este inicio de sesión de Tado no incluye el hogar configurado en Tado CE. Inicie sesión con la cuenta propietaria de ese hogar o use Reconfigurar para cambiar a otro hogar.",
-      "reauth_successful": "Reautenticación correcta. Sus credenciales se han actualizado.",
-      "reconfigure_successful": "Hecho. Su nuevo inicio de sesión de Tado se ha guardado."
+      "timeout": "La autorización ha caducado. Inténtalo de nuevo.",
+      "no_homes": "No se han encontrado hogares de Tado para esta cuenta.",
+      "wrong_home": "Este inicio de sesión de Tado no incluye el hogar configurado en Tado CE. Inicia sesión con la cuenta propietaria de ese hogar o usa Reconfigurar para cambiar a otro hogar.",
+      "reauth_successful": "Reautenticación correcta. Tus credenciales se han actualizado.",
+      "reconfigure_successful": "Hecho. Se han guardado tus nuevos datos de inicio de sesión de Tado."
     },
     "error": {
-      "cannot_connect": "No se ha podido conectar con Tado. Compruebe su conexión a Internet.",
-      "invalid_token": "Token de actualización no válido o caducado. Compruebe el token e inténtelo de nuevo.",
-      "authorization_failed": "La autorización ha fallado. Inténtelo de nuevo desde el principio.",
-      "rate_limited": "Los servidores de Tado están limitando temporalmente el número de solicitudes. Espere unos minutos e inténtelo de nuevo."
+      "cannot_connect": "No se ha podido conectar con Tado. Comprueba tu conexión a Internet.",
+      "invalid_token": "Token de actualización no válido o caducado. Comprueba el token e inténtalo de nuevo.",
+      "authorization_failed": "La autorización ha fallado. Inténtalo de nuevo desde el principio.",
+      "rate_limited": "Los servidores de Tado están limitando temporalmente el número de solicitudes. Espera unos minutos e inténtalo de nuevo."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Opciones Tado CE",
-        "description": "Elija qué desea cambiar.",
+        "title": "Opciones de Tado CE",
+        "description": "Elige qué quieres cambiar.",
         "menu_options": {
           "zone_config": "Configuración de zonas",
           "general_settings": "Ajustes generales",
@@ -1766,14 +1766,14 @@
       },
       "zone_config": {
         "title": "Configuración de zonas",
-        "description": "Seleccione una zona para configurar. Solo zonas de calefacción y A/A.",
+        "description": "Selecciona una zona para configurar. Solo zonas de calefacción y A/A.",
         "data": {
           "zone_id": "Zona"
         }
       },
       "zone_sensor_config": {
         "title": "Configuración de zona: {zone_name}",
-        "description": "Configure los ajustes por zona. Las secciones se pueden expandir para mostrar más opciones.",
+        "description": "Configura los ajustes por zona. Puedes desplegar las secciones para ver más opciones.",
         "sections": {
           "heating_section": {
             "name": "Calefacción",
@@ -1800,21 +1800,21 @@
           "sensor_section": {
             "name": "Sensores externos y control de válvulas",
             "data": {
-              "use_external_temp": "Anular el sensor de temperatura de Tado",
+              "use_external_temp": "Sustituir el sensor de temperatura de Tado",
               "external_temp_sensor": "Sensor de temperatura externo",
-              "use_external_humidity": "Anular el sensor de humedad de Tado",
+              "use_external_humidity": "Sustituir el sensor de humedad de Tado",
               "external_humidity_sensor": "Sensor de humedad externo",
               "zone_sensors_follow_external": "Mostrar lecturas externas en los sensores de zona",
               "svc_mode": "Modo de Smart Valve Control",
               "svc_offset_min_change": "Cambio mínimo de Offset Sync"
             },
             "data_description": {
-              "use_external_temp": "Actívelo para usar su propio sensor de temperatura en lugar del integrado de Tado. Si lo desactiva y guarda, se elimina el sensor elegido y tendrá que volver a elegirlo.",
-              "external_temp_sensor": "El sensor que se usa en lugar de la lectura de temperatura integrada de Tado. Active el interruptor de arriba para usarlo.",
-              "use_external_humidity": "Actívelo para usar su propio sensor de humedad en lugar del integrado de Tado. Si lo desactiva y guarda, se elimina el sensor elegido y tendrá que volver a elegirlo.",
-              "external_humidity_sensor": "El sensor que se usa en lugar de la lectura de humedad integrada de Tado. Active el interruptor de arriba para usarlo.",
-              "zone_sensors_follow_external": "Active esta opción para que los sensores de temperatura y humedad de esta zona muestren los sensores externos de arriba, como hace la tarjeta de clima. Su atributo data_source dirá entonces external. Smart Valve Control, Offset Sync y los demás sensores de esta zona siguen usando las lecturas propias del termostato.",
-              "svc_mode": "Utilice su sensor externo para mejorar la precisión del TRV. Aparece una vez que se guarda un sensor de temperatura externo para esta zona. Offset Sync (recomendado) corrige discretamente la lectura de temperatura del TRV y se pausa fuera del horario diurno definido en Ajustes avanzados. Funciona junto con Tado y alarga la duración de la batería del TRV. Valve Target anula directamente el punto de consigna del TRV. Es más agresivo, así que utilícelo solo cuando Offset Sync no sea suficiente.",
+              "use_external_temp": "Actívalo para usar tu propio sensor de temperatura en lugar del integrado de Tado. Si lo desactivas y guardas, se elimina el sensor elegido y tendrás que volver a elegirlo.",
+              "external_temp_sensor": "El sensor que se usa en lugar de la lectura de temperatura integrada de Tado. Activa el interruptor de arriba para usarlo.",
+              "use_external_humidity": "Actívalo para usar tu propio sensor de humedad en lugar del integrado de Tado. Si lo desactivas y guardas, se elimina el sensor elegido y tendrás que volver a elegirlo.",
+              "external_humidity_sensor": "El sensor que se usa en lugar de la lectura de humedad integrada de Tado. Activa el interruptor de arriba para usarlo.",
+              "zone_sensors_follow_external": "Activa esta opción para que los sensores de temperatura y humedad de esta zona muestren las lecturas de los sensores externos de arriba, como hace la tarjeta de clima. Su atributo data_source dirá entonces external. Smart Valve Control, Offset Sync y los demás sensores de esta zona siguen usando las lecturas propias del termostato.",
+              "svc_mode": "Utiliza tu sensor externo para mejorar la precisión de la válvula termostática (TRV). Esta opción aparece una vez que guardas un sensor de temperatura externo para esta zona. Offset Sync (recomendado) corrige discretamente la lectura de temperatura de la TRV y se pausa fuera del horario diurno definido en Ajustes avanzados. Funciona junto con Tado y prolonga la duración de la batería de la TRV. Valve Target modifica directamente la consigna de la TRV. Es más agresivo, así que utilízalo solo cuando Offset Sync no sea suficiente.",
               "svc_offset_min_change": "Offset Sync solo escribe un nuevo Offset en el termostato cuando cambiaría al menos esta cantidad (0,5–3,0 °C, por defecto 0,5). Valores más altos suponen menos escrituras y mejor duración de la batería, pero la temperatura en la aplicación de Tado es menos exacta. Aparece después de guardar con Offset Sync seleccionado."
             }
           },
@@ -1826,9 +1826,9 @@
               "write_route": "Enviar los cambios a través de"
             },
             "data_description": {
-              "overlay_mode": "Cuánto dura un cambio de temperatura hecho desde Home Assistant (incluidas las llamadas a servicios) antes de que se reanude el horario de Tado. Los cambios hechos en la aplicación de Tado no se ven afectados. Bórrelo para usar el ajuste Duración de la anulación del hub de Tado CE.",
-              "timer_duration": "Duración del temporizador cuando el comportamiento de la anulación es Temporizador (de 15 minutos a 12 horas). Bórrelo para usar el ajuste Temporizador de anulación del hub.",
-              "write_route": "Automático usa HomeKit cuando el comportamiento de la anulación anterior es «Hasta que se reanude el horario», y la nube de Tado para Temporizador y «Hasta el próximo cambio automático». Elija la nube de Tado si la pantalla de un termostato de pared no muestra los cambios hechos desde Home Assistant. Los cambios en la nube usan llamadas a la API; las lecturas de temperatura siguen viniendo de HomeKit."
+              "overlay_mode": "Cuánto dura un cambio de temperatura hecho desde Home Assistant (incluidas las llamadas a servicios) antes de que se reanude el horario de Tado. Los cambios hechos en la aplicación de Tado no se ven afectados. Déjalo vacío para usar el ajuste «Duración de la anulación» del hub de Tado CE.",
+              "timer_duration": "Duración del temporizador cuando el comportamiento de la anulación es «Temporizador» (de 15 minutos a 12 horas). Déjalo vacío para usar el ajuste «Temporizador de anulación» del hub.",
+              "write_route": "Automático usa HomeKit cuando el «Comportamiento de la anulación» de arriba es «Hasta que se reanude el horario», y la nube de Tado para «Temporizador» y «Hasta el próximo cambio automático». Elige «Nube de Tado» si la pantalla de un termostato de pared no muestra los cambios hechos desde Home Assistant. Los cambios por la nube consumen llamadas a la API; las lecturas de temperatura siguen llegando de HomeKit."
             }
           },
           "temperature_section": {
@@ -1840,21 +1840,21 @@
               "display_temp_source": "Fuente de lectura (HomeKit o nube)"
             },
             "data_description": {
-              "min_temp": "Temperatura objetivo mínima permitida (5-25°C)",
-              "max_temp": "Temperatura objetivo máxima permitida (15-30°C)",
-              "surface_temp_offset": "Corrección que se suma a la estimación de Tado CE de la temperatura de la superficie de la pared de esta zona para el riesgo de moho (de -5 a +5 °C). Si nota las paredes más frías de lo estimado, utilice un valor negativo.",
-              "display_temp_source": "De dónde vienen la temperatura ambiente, el objetivo y el estado de encendido/apagado de esta zona cuando HomeKit está conectado. Automático usa HomeKit mientras su valor sea reciente y, si no, la nube de Tado. HomeKit prefiere el valor local, pero sigue recurriendo a la nube si hace falta. Nube usa siempre el valor de Tado. Un sensor de temperatura externo de esta zona anula la temperatura ambiente en la tarjeta de clima y en el sensor de temperatura de la zona cuando «Mostrar lecturas externas en los sensores de zona» está activado."
+              "min_temp": "Temperatura objetivo mínima permitida (5-25 °C)",
+              "max_temp": "Temperatura objetivo máxima permitida (15-30 °C)",
+              "surface_temp_offset": "Corrección que se suma a la estimación de Tado CE de la temperatura de la superficie de la pared de esta zona para el riesgo de moho (de -5 a +5 °C). Si notas las paredes más frías de lo estimado, utiliza un valor negativo.",
+              "display_temp_source": "Indica de dónde proceden la temperatura ambiente, la temperatura objetivo y el estado de encendido/apagado de esta zona cuando HomeKit está conectado. Automático usa HomeKit mientras su valor sea reciente y, si no, la nube de Tado. HomeKit da prioridad al valor local, pero recurre a la nube si hace falta. Nube usa siempre el valor de Tado. Un sensor de temperatura externo de esta zona sustituye a la temperatura ambiente en la tarjeta de clima y, si «Mostrar lecturas externas en los sensores de zona» está activado, también en el sensor de temperatura de la zona."
             }
           }
         }
       },
       "general_settings": {
-        "description": "Active o desactive funciones. La mayoría de las funciones empiezan desactivadas. Al activar el Internet Bridge o el control local (HomeKit) se piden datos adicionales, y la compensación meteorológica necesita el Internet Bridge. Utilice los Ajustes avanzados para afinar.",
+        "description": "Activa o desactiva funciones. La mayoría de las funciones están desactivadas por defecto. Al activar el Internet Bridge o el control local (HomeKit) se piden datos adicionales, y la compensación meteorológica necesita el Internet Bridge. Utiliza los Ajustes avanzados para afinar la configuración.",
         "title": "Ajustes generales",
         "sections": {
           "tado_features": {
             "name": "Funciones de Tado",
-            "description": "Funciones que Tado admite de forma nativa. Active las que quiera que aparezcan en Home Assistant.",
+            "description": "Funciones que Tado admite de forma nativa. Activa las que quieras que aparezcan en Home Assistant.",
             "data": {
               "home_state_sync_enabled": "Presencia en el hogar (en casa/fuera)",
               "weather_enabled": "Datos meteorológicos",
@@ -1864,29 +1864,29 @@
               "heating_circuit_enabled": "Control del circuito de calefacción"
             },
             "data_description": {
-              "home_state_sync_enabled": "Sincronice la presencia general de su hogar (En casa/Fuera). Aproximadamente una llamada a la API por cada actualización. El intervalo de actualización se puede configurar en Ajustes avanzados → Sondeo, retrasos y valores por defecto.",
+              "home_state_sync_enabled": "Sincroniza la presencia general de tu hogar (En casa/Fuera). Aproximadamente una llamada a la API por cada actualización. El intervalo de actualización se puede configurar en Ajustes avanzados → Sondeo, retrasos y valores por defecto.",
               "weather_enabled": "Temperatura exterior e intensidad solar de Tado. Aproximadamente una llamada a la API por cada actualización. El intervalo de actualización se puede configurar en Ajustes avanzados → Sondeo, retrasos y valores por defecto.",
-              "mobile_devices_enabled": "Siga la ubicación de cada teléfono para detectar la presencia por dispositivo. Las ubicaciones se actualizan aproximadamente una vez por hora (cada 4 horas con la cuota gratuita de Tado). Para actualizaciones más rápidas, active esta opción, guarde y luego active «Sincronización frecuente de móviles» en Ajustes avanzados → Sondeo, retrasos y valores por defecto.",
-              "schedule_calendar_enabled": "Consulte los horarios de calefacción de Tado como entradas del calendario en HA",
-              "offset_enabled": "Muestre el Offset de calibración de temperatura de la aplicación de Tado en las entidades de climatización. Cuesta 1 llamada a la API por sala con calefacción tras la configuración o un reinicio y una vez al día después de la medianoche local, más una relectura de sala como máximo cada 30 minutos (no en el plan de 100 llamadas).",
-              "heating_circuit_enabled": "Asigne cada zona de calefacción a un circuito de la caldera, o a ninguno, de modo que sus válvulas sigan abiertas para aprovechar el calor residual sin encender la caldera. Requiere un Bridge con los circuitos de la caldera. Se actualiza con la cadencia de sincronización habitual, no al instante."
+              "mobile_devices_enabled": "Obtiene la ubicación de cada teléfono para detectar la presencia por dispositivo. Las ubicaciones se actualizan aproximadamente una vez por hora (cada 4 horas con la cuota gratuita de Tado). Para actualizaciones más rápidas, activa esta opción, guarda y luego activa «Sincronización frecuente de móviles» en Ajustes avanzados → Sondeo, retrasos y valores por defecto.",
+              "schedule_calendar_enabled": "Muestra los horarios de calefacción de Tado como entradas del calendario en HA",
+              "offset_enabled": "Muestra en las entidades de climatización el Offset de calibración de temperatura de la aplicación de Tado. Consume 1 llamada a la API por habitación con calefacción tras la configuración o un reinicio y una vez al día después de la medianoche local; además, vuelve a consultar los datos de una habitación como máximo cada 30 minutos (esta consulta adicional no se realiza con el plan de 100 llamadas).",
+              "heating_circuit_enabled": "Asigna cada zona de calefacción a un circuito de la caldera, o a ninguno: en ese caso, sus válvulas siguen abriéndose para aprovechar el calor residual sin encender la caldera. Requiere un Bridge con circuitos de caldera. Se actualiza con la cadencia de sincronización habitual, no al instante."
             }
           },
           "hardware_connections": {
             "name": "Conexiones de hardware",
-            "description": "Su Tado Internet Bridge y la conexión local de HomeKit.",
+            "description": "Tu Tado Internet Bridge y la conexión local de HomeKit.",
             "data": {
               "bridge_enabled": "Internet Bridge",
               "homekit_enabled": "Control local (HomeKit)"
             },
             "data_description": {
-              "bridge_enabled": "Conéctese a su Tado Internet Bridge para obtener las lecturas de la temperatura de impulsión de la caldera (necesarias para la compensación meteorológica)",
-              "homekit_enabled": "Controle las zonas de calefacción de forma local a través de HomeKit, incluso cuando la nube de Tado no funcione. Las zonas de aire acondicionado y de agua caliente siempre usan la nube."
+              "bridge_enabled": "Se conecta a tu Tado Internet Bridge para obtener las lecturas de la temperatura de impulsión de la caldera (necesarias para la compensación meteorológica)",
+              "homekit_enabled": "Controla las zonas de calefacción de forma local a través de HomeKit, incluso cuando la nube de Tado no funcione. Las zonas de aire acondicionado y de agua caliente siempre usan la nube."
             }
           },
           "smart_automations": {
             "name": "Automatizaciones inteligentes",
-            "description": "Mejoras de Tado CE, integradas en el propio sistema de control de Tado.",
+            "description": "Mejoras de Tado CE que se suman al control propio de Tado.",
             "data": {
               "smart_comfort_enabled": "Smart Comfort",
               "thermal_analytics_enabled": "Análisis térmico",
@@ -1894,10 +1894,10 @@
               "wc_enabled": "Compensación meteorológica"
             },
             "data_description": {
-              "smart_comfort_enabled": "Añade sensores de desviación del horario, próximo horario, consejo de precalentamiento y objetivo de Smart Comfort para cada zona. Los sensores de confort, riesgo de moho, condensación y punto de rocío están siempre activados.",
-              "thermal_analytics_enabled": "Controle la rapidez con la que se calientan sus habitaciones y el rendimiento de su sistema a lo largo del tiempo",
-              "adaptive_preheat_enabled": "Inicia la calefacción con antelación para que la habitación esté caliente cuando empiece su bloque del horario. Requiere tener activado Smart Comfort y que cada zona de calefacción esté en Activo o Pasivo en la Configuración de zonas (por defecto es Apagado). Utilícelo en lugar del Early Start de Tado y desactive Early Start en esas zonas.",
-              "wc_enabled": "Es necesario activar primero el «Internet Bridge». Ajusta automáticamente la temperatura de impulsión de su caldera en función de las condiciones meteorológicas exteriores."
+              "smart_comfort_enabled": "Añade para cada zona los sensores Desviación del horario, Próximo horario, Asesor de precalentamiento y Objetivo de confort. Los sensores de confort, riesgo de moho, condensación y punto de rocío están siempre activados.",
+              "thermal_analytics_enabled": "Registra la rapidez con la que se calientan tus habitaciones y el rendimiento de tu sistema a lo largo del tiempo",
+              "adaptive_preheat_enabled": "Inicia la calefacción con antelación para que la habitación esté caliente cuando empiece el bloque del horario. Requiere tener activado Smart Comfort y que cada zona de calefacción esté en modo Activo o Pasivo en la Configuración de zonas (por defecto, Apagado). Utilízalo en lugar de Early Start de Tado y desactiva Early Start en esas zonas.",
+              "wc_enabled": "Es necesario activar primero el Internet Bridge. Ajusta automáticamente la temperatura de impulsión de tu caldera en función de las condiciones meteorológicas exteriores."
             }
           },
           "advanced": {
@@ -1909,13 +1909,13 @@
             },
             "data_description": {
               "zone_configuration_enabled": "Añade un menú de Configuración de zonas con límites de temperatura por zona, sensores, comportamiento de anulación, tipo de emisor de calor, y ajustes de confort y de visualización.",
-              "write_timing_enabled": "Mide el tiempo que tarda Tado en mostrar un cambio que realice, en franjas de duración, desglosado por HomeKit o la nube y por calefacción, aire acondicionado o agua caliente. El archivo no contiene nombres, identificadores, temperaturas ni horas de cambios concretos, solo el día en que comenzó el recuento. Se guarda en el almacenamiento de Home Assistant y no se envía nada a ningún sitio: usted mismo publica el archivo si se lo solicitan. Al desactivar esta opción, se borran los recuentos."
+              "write_timing_enabled": "Mide el tiempo que tarda Tado en mostrar un cambio que realices, en franjas de duración, desglosado por HomeKit o la nube y por calefacción, aire acondicionado o agua caliente. El archivo no contiene nombres, identificadores, temperaturas ni horas de cambios concretos, solo el día en que comenzó el recuento. Se guarda en el almacenamiento de Home Assistant y no se envía nada a ningún sitio: tú mismo publicas el archivo si te lo piden. Al desactivar esta opción, se borran los recuentos."
             }
           }
         }
       },
       "advanced_settings": {
-        "description": "Ajuste las funciones activadas y los ajustes que siempre se aplican. Para activar o desactivar funciones, vaya a Ajustes generales.",
+        "description": "Afina las funciones activadas y los ajustes que se aplican siempre. Para activar o desactivar funciones, ve a Ajustes generales.",
         "title": "Ajustes avanzados",
         "sections": {
           "smart_comfort": {
@@ -1926,7 +1926,7 @@
               "smart_comfort_history_days": "Historial de temperaturas (días)"
             },
             "data_description": {
-              "use_feels_like": "Utilice la temperatura de sensación térmica de la entidad meteorológica como lectura exterior, cuando la proporcione. Sin efecto con un sensor de temperatura simple. También se aplica a la compensación meteorológica.",
+              "use_feels_like": "Usa la temperatura de sensación térmica de la entidad meteorológica como lectura exterior, si la proporciona. No tiene efecto con un sensor de temperatura simple. También se aplica a la compensación meteorológica.",
               "mold_risk_window_type": "El tipo de ventana. Influye en la forma en que se calcula la temperatura de la superficie para evaluar el riesgo de aparición de moho.",
               "smart_comfort_history_days": "Cuántos días de datos de temperatura se utilizarán para estimar la tasa de calentamiento (1–30, por defecto 7)"
             }
@@ -1935,15 +1935,15 @@
             "name": "Análisis térmico",
             "data": {
               "thermal_analytics_zones": "Zonas de análisis térmico",
-              "heating_cycle_history_days": "Historial del ciclo de calefacción (días)",
-              "heating_cycle_min_cycles": "Ciclos mínimos de calentamiento",
+              "heating_cycle_history_days": "Historial de ciclos de calefacción (días)",
+              "heating_cycle_min_cycles": "Número mínimo de ciclos de calefacción",
               "heating_cycle_inertia_threshold": "Umbral de inercia (°C)"
             },
             "data_description": {
-              "thermal_analytics_zones": "Elija qué zonas muestran los sensores de análisis térmico (déjelo vacío para todas las zonas)",
-              "heating_cycle_history_days": "Cuántos días de datos del ciclo de calefacción conservar (1–30, por defecto 7)",
-              "heating_cycle_min_cycles": "Espere este número de ciclos completados antes de mostrar resultados (1–10, por defecto 3)",
-              "heating_cycle_inertia_threshold": "Un cambio de temperatura inferior a este valor se considera «estabilizado» tras detenerse la calefacción (0,05–0,5 °C, por defecto 0,1)"
+              "thermal_analytics_zones": "Elige qué zonas muestran los sensores de análisis térmico (déjalo vacío para todas las zonas)",
+              "heating_cycle_history_days": "Cuántos días de datos de ciclos de calefacción conservar (1–30, por defecto 7)",
+              "heating_cycle_min_cycles": "Ciclos completados necesarios antes de mostrar resultados (1–10, por defecto 3)",
+              "heating_cycle_inertia_threshold": "Tras detenerse la calefacción, la temperatura se considera «estabilizada» cuando varía menos que este valor (0,05–0,5 °C, por defecto 0,1)"
             }
           },
           "polling_api": {
@@ -1959,22 +1959,22 @@
               "device_sync_delay_seconds": "Retardo en la sincronización del dispositivo (segundos)",
               "mobile_devices_frequent_sync": "Sincronización frecuente de móviles",
               "hot_water_timer_duration": "Valor predeterminado del temporizador de agua caliente (minutos)",
-              "presence_min_refresh_minutes": "Espera mínima de presencia en el hogar",
-              "weather_min_refresh_minutes": "Espera mínima de datos meteorológicos",
-              "mobile_devices_min_refresh_minutes": "Espera mínima del seguimiento de dispositivos móviles"
+              "presence_min_refresh_minutes": "Intervalo mínimo entre comprobaciones de presencia en el hogar",
+              "weather_min_refresh_minutes": "Intervalo mínimo entre consultas meteorológicas",
+              "mobile_devices_min_refresh_minutes": "Intervalo mínimo entre consultas de ubicación de móviles"
             },
             "data_description": {
               "day_start_hour": "Hora a la que empieza el sondeo diurno (0–23, por defecto: 7). Offset Sync solo escribe correcciones durante el día, así que también es la hora a la que vuelve a escribir. Si ambas horas coinciden, se considera de día todo el día.",
               "night_start_hour": "Hora a la que empieza el sondeo nocturno. De noche se sondea con menos frecuencia (0–23, por defecto: 23). Offset Sync pausa sus correcciones desde esta hora hasta que empieza el día.",
-              "custom_day_interval": "Utilice este intervalo para el sondeo diurno en lugar del automático (1–1440 min). Si su cuota de API se fuera a agotar, Tado CE sondea con menos frecuencia que esto para protegerla. Déjelo vacío para automático.",
-              "custom_night_interval": "Utilice este intervalo para el sondeo nocturno en lugar del automático (1–1440 min). Si su cuota de API se fuera a agotar, Tado CE sondea con menos frecuencia que esto para protegerla. Déjelo vacío para automático.",
-              "refresh_debounce_seconds": "Espere este tiempo después de un cambio antes de obtener datos nuevos de Tado (1–60 s, por defecto 15)",
+              "custom_day_interval": "Intervalo que se usa para el sondeo diurno en lugar del automático (1–1440 min). Si este intervalo pone en riesgo tu cuota de API, Tado CE sondea con menos frecuencia para protegerla. Déjalo vacío para usar el automático.",
+              "custom_night_interval": "Intervalo que se usa para el sondeo nocturno en lugar del automático (1–1440 min). Si este intervalo pone en riesgo tu cuota de API, Tado CE sondea con menos frecuencia para protegerla. Déjalo vacío para usar el automático.",
+              "refresh_debounce_seconds": "Tiempo que espera Tado CE tras un cambio antes de pedir datos nuevos a Tado (1–60 s, por defecto 15)",
               "api_history_retention_days": "Cuántos días de historial de llamadas a la API conservar para el gráfico de uso (0–365, por defecto 14, 0 = para siempre)",
-              "smart_actions_debounce_seconds": "Al arrastrar el control deslizante de temperatura, espere este tiempo antes de enviar el valor final (0–10 s, por defecto 3, 0 = enviar de inmediato)",
-              "device_sync_delay_seconds": "Cuánto esperar entre dos cambios seguidos enviados al mismo dispositivo (como el bloqueo para niños o el Offset de temperatura). Aumente el valor si los cambios rápidos no se aplican todos (0,5–5 s, por defecto 1).",
-              "mobile_devices_frequent_sync": "Actualice las ubicaciones de los dispositivos en cada sondeo en lugar de solo en la sincronización completa (aproximadamente cada hora). Aproximadamente una llamada a la API cada vez.",
+              "smart_actions_debounce_seconds": "Tiempo que espera Tado CE antes de enviar el valor final cuando se arrastra el control deslizante de temperatura (0–10 s, por defecto 3, 0 = enviar de inmediato)",
+              "device_sync_delay_seconds": "Tiempo que espera Tado CE entre dos cambios seguidos enviados al mismo dispositivo (como el bloqueo para niños o el Offset de temperatura). Aumenta el valor si los cambios rápidos no se aplican todos (0,5–5 s, por defecto 1).",
+              "mobile_devices_frequent_sync": "Actualiza las ubicaciones de los dispositivos en cada sondeo y no solo en la sincronización completa (aproximadamente cada hora). Consume alrededor de una llamada a la API cada vez.",
               "hot_water_timer_duration": "Duración por defecto al encender el agua caliente sin indicar un temporizador (1–720 min, por defecto 60)",
-              "presence_min_refresh_minutes": "La espera más corta entre comprobaciones de presencia en el hogar (1–60 min, por defecto 5). Las comprobaciones solo se hacen cuando Tado CE sondea, así que el intervalo real puede ser mayor, y con HomeKit activado nunca es menor que la Actualización de datos en la nube. Cada comprobación es 1 llamada a la API.",
+              "presence_min_refresh_minutes": "La espera más corta entre comprobaciones de presencia en el hogar (1–60 min, por defecto 5). Las comprobaciones solo se hacen cuando Tado CE sondea, así que el intervalo real puede ser mayor, y con HomeKit activado nunca es menor que la «Actualización de datos desde la nube». Cada comprobación es 1 llamada a la API.",
               "weather_min_refresh_minutes": "La espera más corta entre consultas de datos meteorológicos (15–120 min, por defecto 30). Tado actualiza los datos meteorológicos aproximadamente cada hora y las consultas solo se hacen cuando Tado CE sondea. Cada consulta es 1 llamada a la API.",
               "mobile_devices_min_refresh_minutes": "La espera más corta entre consultas de ubicación de dispositivos móviles cuando la Sincronización frecuente de móviles está activada (1–60 min, por defecto 5). Cada consulta es 1 llamada a la API para todos los dispositivos."
             }
@@ -1982,14 +1982,14 @@
           "homekit": {
             "name": "HomeKit",
             "data": {
-              "homekit_cloud_sync_minutes": "Actualización de datos en la nube",
+              "homekit_cloud_sync_minutes": "Actualización de datos desde la nube",
               "homekit_unpair": "Desemparejar HomeKit",
-              "homekit_repair": "Emparejar de nuevo (introduzca el código de configuración)"
+              "homekit_repair": "Emparejar de nuevo (introduce el código de configuración)"
             },
             "data_description": {
-              "homekit_cloud_sync_minutes": "La espera más corta entre consultas programadas a la nube mientras HomeKit está conectado (5–120 min, por defecto 30). Marca el ritmo de la humedad, la potencia de calefacción, el estado de anulación, las condiciones meteorológicas, la presencia en el hogar y las ubicaciones móviles. Tado CE puede esperar más tiempo para proteger su cuota y durante la noche. La temperatura llega de forma local desde HomeKit. Un valor más bajo da datos de la nube más recientes, pero usa más llamadas a la API.",
-              "homekit_unpair": "Desconecte la conexión local de HomeKit y elimine las credenciales de emparejamiento",
-              "homekit_repair": "Vuelva a abrir la solicitud del código de configuración para emparejar de nuevo tras un emparejamiento fallido o perdido"
+              "homekit_cloud_sync_minutes": "La espera más corta entre consultas programadas a la nube mientras HomeKit está conectado (5–120 min, por defecto 30). Determina cada cuánto se actualizan la humedad, la potencia de calefacción, el estado de anulación, las condiciones meteorológicas, la presencia en el hogar y las ubicaciones de los móviles. Tado CE puede esperar más tiempo para proteger tu cuota y durante la noche. La temperatura llega de forma local desde HomeKit. Un valor más bajo da datos de la nube más recientes, pero usa más llamadas a la API.",
+              "homekit_unpair": "Cierra la conexión local con HomeKit y elimina las credenciales de emparejamiento",
+              "homekit_repair": "Vuelve a abrir la solicitud del código de configuración para emparejar de nuevo tras un emparejamiento fallido o perdido"
             },
             "description": "Estado de la conexión: {homekit_status}"
           },
@@ -2000,8 +2000,8 @@
               "bridge_auth_key": "Código de autenticación del Bridge"
             },
             "data_description": {
-              "bridge_serial": "Impreso en la parte inferior de su Bridge (empieza por IB, por ejemplo IB0123456789)",
-              "bridge_auth_key": "Código de 4 dígitos de la pegatina de su Bridge (confidencial)"
+              "bridge_serial": "Impreso en la parte inferior de tu Bridge (empieza por IB, por ejemplo IB0123456789)",
+              "bridge_auth_key": "Código de 4 dígitos de la pegatina de tu Bridge (confidencial)"
             }
           },
           "weather_compensation": {
@@ -2015,28 +2015,28 @@
               "wc_shutoff_temp": "Temperatura de desconexión de la calefacción",
               "wc_smoothing_method": "Método de suavizado de la temperatura",
               "wc_smoothing_window": "Ventana de suavizado (minutos)",
-              "wc_room_compensation_enabled": "Activar compensación de habitaciones",
-              "wc_room_compensation_factor": "Factor de compensación de habitaciones",
+              "wc_room_compensation_enabled": "Activar compensación por temperatura ambiente",
+              "wc_room_compensation_factor": "Factor de compensación por temperatura ambiente",
               "wc_step_size": "Tamaño del paso de la temperatura de impulsión",
               "wc_hysteresis": "Histéresis de cambio",
-              "wc_curve_shape": "Forma de la curva de calentamiento",
-              "wc_curve_k": "Curvatura de la curva"
+              "wc_curve_shape": "Forma de la curva de calefacción",
+              "wc_curve_k": "Grado de curvatura"
             },
             "data_description": {
-              "wc_slope": "La intensidad con la que varía la temperatura de impulsión en función de la temperatura exterior (0,3–3,0). Cuando la temperatura exterior es inferior a la temperatura exterior de diseño, la impulsión es la impulsión máxima, independientemente de la pendiente. Si la temperatura exterior es superior a esa, una pendiente mayor da lugar a una impulsión menor. La compensación de habitaciones aún puede reducirla cuando las habitaciones que están calentando están más calientes que su temperatura objetivo. Solo se utiliza cuando el ajuste preestablecido del sistema de calefacción indicado anteriormente es «Personalizado» y la forma de la curva de calentamiento es «Línea recta»; en caso contrario, se calcula a partir de los valores de impulsión máxima y mínima, desconexión y temperatura exterior de diseño, o se ignora cuando se elige «Curvado».",
-              "wc_design_outdoor_temp": "La temperatura más fría que espera en su región (de -30 a 10 °C)",
-              "wc_max_flow_temp": "Temperatura de impulsión más alta que debe alcanzar su caldera con la temperatura exterior más baja (30–80 °C). Alimenta el cálculo automático de la pendiente, salvo que el ajuste preestablecido anterior sea «Personalizado».",
-              "wc_min_flow_temp": "Temperatura de impulsión más baja, que también se usa cuando la calefacción se apaga (30–60 °C). Alimenta el cálculo automático de la pendiente, salvo que el ajuste preestablecido anterior sea «Personalizado».",
+              "wc_slope": "Cuánto varía la temperatura de impulsión según la temperatura exterior (0,3–3,0). Cuando la temperatura exterior es inferior a la temperatura exterior de diseño, la temperatura de impulsión es la máxima, sea cual sea la pendiente. Cuando es superior, cuanto mayor es la pendiente, más baja es la temperatura de impulsión. La compensación por temperatura ambiente aún puede bajarla cuando las habitaciones con la calefacción en marcha superan su temperatura objetivo. Esta pendiente solo se usa cuando el tipo de sistema de calefacción de arriba es «Personalizado» y la forma de la curva de calefacción es «Línea recta»; en otro caso, se calcula a partir de las temperaturas de impulsión máxima y mínima, la temperatura de desconexión y la temperatura exterior de diseño, o se ignora si se elige «Curvado».",
+              "wc_design_outdoor_temp": "La temperatura más fría que esperas en tu región (de -30 a 10 °C)",
+              "wc_max_flow_temp": "Temperatura de impulsión más alta que debe alcanzar tu caldera con la temperatura exterior más baja (30–80 °C). Interviene en el cálculo automático de la pendiente, salvo que el tipo de sistema de calefacción de arriba sea «Personalizado».",
+              "wc_min_flow_temp": "Temperatura de impulsión más baja, que también es la que se envía a partir de la temperatura de desconexión (30–60 °C). Interviene en el cálculo automático de la pendiente, salvo que el tipo de sistema de calefacción de arriba sea «Personalizado».",
               "wc_shutoff_temp": "A partir de esta temperatura exterior, Tado CE envía la temperatura mínima de impulsión en lugar de seguir la curva de calefacción (5–30 °C)",
               "wc_smoothing_method": "Cómo se promedian las lecturas de temperatura exterior para evitar cambios bruscos",
               "wc_smoothing_window": "Tiempo durante el que se promedia la temperatura exterior (15–1440 min)",
-              "wc_room_compensation_factor": "Grados de temperatura de impulsión que se suman por cada grado que las zonas de calefacción están por debajo del objetivo, o se restan por cada grado por encima. 3,0 significa que 1 °C de déficit suma 3 °C de impulsión (1,0–5,0)",
-              "wc_step_size": "Redondee la temperatura de impulsión a este intervalo. Cuanto mayor sea el intervalo, menos ajustes habrá que realizar en la caldera (0,5–2,0 °C)",
-              "wc_hysteresis": "Envíe una nueva temperatura de impulsión solo cuando difiera de la última en más de este valor (0,5–3,0 °C)",
-              "wc_heating_system_preset": "Por ahora, solo «Personalizado» cambia algo: le permite fijar su propia pendiente, que se ignora cuando la forma de la curva de calentamiento es «Curvado». Los tres tipos de sistema de calefacción se comportan igual y calculan la pendiente a partir de los campos de temperatura de impulsión máxima y mínima, temperatura de desconexión y temperatura exterior de diseño que aparecen más abajo.",
-              "wc_room_compensation_enabled": "Suba o baje la temperatura de impulsión según la diferencia media entre la temperatura objetivo y la de la habitación en las zonas que están calentando ahora, además de la curva meteorológica. Se ignora cuando la temperatura exterior alcanza la desconexión.",
-              "wc_curve_shape": "«Línea recta» es el valor predeterminado y el que usan todos los ajustes preestablecidos. «Curvado» solo funciona con el sistema de calefacción «Personalizado» y da algo más de impulsión con tiempo templado, aunque la temperatura máxima de impulsión se sigue alcanzando con la temperatura exterior de diseño y la mínima, con la temperatura de desconexión.",
-              "wc_curve_k": "Cuánto se curva la línea cuando se elige «Curvado» (de 0,005 a 0,10). El valor predeterminado de 0,02 sirve para radiadores y convectores; la calefacción por suelo radiante apenas se curva, así que «Línea recta» es igual de buena opción ahí. Un valor más alto da más impulsión con tiempo templado, y por encima de aproximadamente 0,03 la curvatura va más allá de lo que admite el modelo del que procede, así que compárela con «Línea recta» antes de conservarla."
+              "wc_room_compensation_factor": "Grados que se suman a la temperatura de impulsión por cada grado que las zonas de calefacción estén por debajo de su temperatura objetivo, o que se restan por cada grado que estén por encima. Con 3,0, si falta 1 °C, la temperatura de impulsión sube 3 °C (1,0–5,0)",
+              "wc_step_size": "La temperatura de impulsión se redondea a este paso. Cuanto mayor sea el paso, menos veces se ajusta la caldera (0,5–2,0 °C)",
+              "wc_hysteresis": "Solo se envía una nueva temperatura de impulsión cuando difiere de la última en más de este valor (0,5–3,0 °C)",
+              "wc_heating_system_preset": "Por ahora, solo «Personalizado» cambia algo: te permite fijar tu propia pendiente, que se ignora cuando la forma de la curva de calefacción es «Curvado». Los otros tres tipos se comportan igual y calculan la pendiente a partir de los campos de temperatura de impulsión máxima y mínima, temperatura de desconexión y temperatura exterior de diseño que aparecen más abajo.",
+              "wc_room_compensation_enabled": "Sube o baja la temperatura de impulsión según la diferencia media entre la temperatura objetivo y la temperatura ambiente de las zonas que tienen la calefacción en marcha, además de lo que marca la curva de calefacción. Se ignora cuando la temperatura exterior alcanza la temperatura de desconexión.",
+              "wc_curve_shape": "«Línea recta» es el valor predeterminado y el que usan todos los tipos de sistema predefinidos. «Curvado» solo funciona con el tipo «Personalizado» y da una temperatura de impulsión algo más alta con tiempo templado, aunque la temperatura máxima de impulsión se sigue alcanzando con la temperatura exterior de diseño y la mínima, con la temperatura de desconexión.",
+              "wc_curve_k": "Cuánto se curva la línea cuando se elige «Curvado» (de 0,005 a 0,10). El valor predeterminado, 0,02, es adecuado para radiadores y convectores; con suelo radiante la curva apenas se arquea, así que «Línea recta» funciona igual de bien. Un valor más alto da una temperatura de impulsión más alta con tiempo templado, y por encima de 0,03 aproximadamente la curvatura va más allá de lo que respalda el modelo en que se basa, así que compáralo con «Línea recta» antes de conservar el valor."
             }
           },
           "comfort_safety": {
@@ -2045,7 +2045,7 @@
               "comfort_heat_vulnerable_group": "Alertas por calor y frío para personas vulnerables"
             },
             "data_description": {
-              "comfort_heat_vulnerable_group": "Para hogares con personas mayores, bebés o personas enfermas. Las alertas de calor aparecen un nivel de riesgo antes, y la alerta de habitación fría con la calefacción apagada también salta cuando una habitación está por debajo de 16 °C, sea cual sea su objetivo. Desactivado por defecto."
+              "comfort_heat_vulnerable_group": "Para hogares con personas mayores, bebés o personas enfermas. Las alertas de calor aparecen un nivel de riesgo antes, y la alerta de habitación fría con la calefacción apagada también se activa cuando una habitación está por debajo de 16 °C, sea cual sea su temperatura objetivo. Desactivado por defecto."
             }
           },
           "external_data_sources": {
@@ -2056,15 +2056,15 @@
               "boiler_flow_temp_entity": "Entidad de temperatura de impulsión de la caldera"
             },
             "data_description": {
-              "use_outdoor_temp_entity": "Desactívelo para dejar de utilizar su propio sensor exterior. Al guardar, se borra la entidad seleccionada. El riesgo de moho pasará entonces a basarse en la temperatura ambiente, y la «Compensación meteorológica» utilizará los datos meteorológicos de Tado si la opción «Datos meteorológicos» está activada.",
+              "use_outdoor_temp_entity": "Desactívalo para dejar de utilizar tu propio sensor exterior. Al guardar, se borra la entidad seleccionada. El riesgo de moho pasará entonces a basarse en la temperatura ambiente, y la «Compensación meteorológica» utilizará los datos meteorológicos de Tado si la opción «Datos meteorológicos» está activada.",
               "outdoor_temp_entity": "Sensor que proporciona la temperatura exterior (por ejemplo, weather.home o un sensor local)",
-              "boiler_flow_temp_entity": "Su propio sensor de temperatura de impulsión de la caldera (por ejemplo ebusd, OpenTherm Gateway o myVaillant), que se usa cuando Tado no informa de una temperatura de impulsión. Alimenta el sensor Temp. impulsión caldera y la alerta de impulsión de la caldera. No controla la compensación meteorológica, que necesita el Internet Bridge."
+              "boiler_flow_temp_entity": "Tu propio sensor de temperatura de impulsión de la caldera (por ejemplo ebusd, OpenTherm Gateway o myVaillant), que se usa cuando Tado no informa de una temperatura de impulsión. Proporciona los datos del sensor «Temp. impulsión caldera» y de la alerta de temperatura de impulsión de la caldera. La compensación meteorológica no lo usa, ya que necesita el Internet Bridge."
             }
           }
         }
       },
       "bridge_setup": {
-        "description": "Introduzca las credenciales de su Tado Internet Bridge. Encontrará el número de serie y el código de autenticación en la parte posterior del Bridge.",
+        "description": "Introduce las credenciales de tu Tado Internet Bridge. Encontrarás el número de serie y el código de autenticación en la parte posterior del Bridge.",
         "title": "Configuración del Internet Bridge",
         "data": {
           "bridge_serial": "Número de serie",
@@ -2072,7 +2072,7 @@
         },
         "data_description": {
           "bridge_serial": "Empieza por IB (por ejemplo, IB0123456789)",
-          "bridge_auth_key": "Código de 4 dígitos que figura en la etiqueta adhesiva de su Bridge (manténgalo en secreto)"
+          "bridge_auth_key": "Código de 4 dígitos de la pegatina de tu Bridge (confidencial)"
         }
       },
       "wc_bridge_prompt": {
@@ -2082,58 +2082,58 @@
           "also_enable_bridge": "Activar también el Internet Bridge"
         },
         "data_description": {
-          "also_enable_bridge": "Marque la casilla para introducir el número de serie y el código de autenticación de su Bridge en el siguiente paso. Si la deja sin marcar, vuelve a Ajustes generales, donde puede desactivar la compensación meteorológica."
+          "also_enable_bridge": "Marca la casilla para introducir el número de serie y el código de autenticación de tu Bridge en el siguiente paso. Si la dejas sin marcar, vuelves a Ajustes generales, donde puedes desactivar la compensación meteorológica."
         }
       },
       "reset_to_defaults": {
-        "description": "Elija qué quiere restablecer. Una sola categoría devuelve sus valores de ajuste a los valores por defecto y mantiene la función activada. Hay dos excepciones: Fuentes de datos externas borra los sensores que eligió, e Internet Bridge borra el número de serie y el código de autenticación del Bridge, desactiva el Bridge y desactiva la compensación meteorológica. Restablecer todo desactiva todas las funciones salvo el Internet Bridge, que sigue activado mientras se conservan su número de serie y su código de autenticación.",
+        "description": "Elige qué quieres restablecer. Al restablecer una sola categoría, sus ajustes vuelven a los valores por defecto y la función sigue activada. Hay dos excepciones: «Fuentes de datos externas» borra los sensores que elegiste, e «Internet Bridge» borra el número de serie y el código de autenticación del Bridge y desactiva tanto el Bridge como la compensación meteorológica. «Restablecer todo» desactiva todas las funciones salvo el Internet Bridge, que sigue activado y conserva su número de serie y su código de autenticación.",
         "title": "Restablecer valores por defecto",
         "data": {
           "reset_scope": "Alcance del restablecimiento"
         }
       },
       "reset_confirm": {
-        "description": "Esto devuelve los ajustes que eligió a sus valores por defecto. Restablecer todo también desactiva todas las funciones salvo el Internet Bridge, que sigue activado mientras se conservan su número de serie y su código de autenticación. Al desactivar una función se eliminan las entidades que creó. Se conservan su inicio de sesión de Tado y los ajustes por zona, y también el número de serie y el código de autenticación del Bridge, salvo que haya elegido Internet Bridge. Si elige Internet Bridge, también se desactiva la compensación meteorológica, porque necesita el Bridge.",
+        "description": "Esto devuelve los ajustes que elegiste a sus valores por defecto. Restablecer todo también desactiva todas las funciones salvo el Internet Bridge, que sigue activado y conserva su número de serie y su código de autenticación. Al desactivar una función se eliminan sus entidades. Se conservan tu inicio de sesión de Tado y los ajustes por zona, y también el número de serie y el código de autenticación del Bridge, salvo que hayas elegido Internet Bridge. Si eliges Internet Bridge, también se desactiva la compensación meteorológica, porque necesita el Bridge.",
         "title": "Confirmar restablecimiento"
       },
       "homekit_pairing": {
         "title": "Emparejamiento con HomeKit",
-        "description": "Introduzca el PIN de HomeKit de 8 dígitos de su Bridge de Tado (formato: XXX-XX-XXX). Puede encontrarlo en la etiqueta del Bridge o en la aplicación de Tado. Si su Bridge ya está emparejado con Apple Home, primero tiene que desemparejarlo. Puede volver a exponer las entidades climáticas en Apple Home mediante la integración HomeKit Bridge de HA. Deje el código vacío y envíe para cancelar el emparejamiento.",
+        "description": "Introduce el PIN de HomeKit de 8 dígitos de tu Bridge de Tado (formato: XXX-XX-XXX). Puedes encontrarlo en la etiqueta del Bridge o en la aplicación de Tado. Si tu Bridge ya está emparejado con Apple Home, primero tienes que desemparejarlo. Puedes volver a exponer las entidades de climatización en Apple Home mediante la integración HomeKit Bridge de HA. Deja el código vacío y pulsa Enviar para cancelar el emparejamiento.",
         "data": {
           "homekit_pin": "PIN de HomeKit"
         },
         "data_description": {
-          "homekit_pin": "Código de 8 dígitos de su Tado Internet Bridge (por ejemplo, 123-45-678)"
+          "homekit_pin": "Código de 8 dígitos de tu Tado Internet Bridge (por ejemplo, 123-45-678)"
         }
       },
       "homekit_unpair": {
         "title": "Desemparejar HomeKit",
-        "description": "Esto desconecta la conexión local de HomeKit, elimina las credenciales de emparejamiento y desactiva el Control local (HomeKit). Para emparejar de nuevo más tarde, vuelva a activar el Control local (HomeKit) en Ajustes generales e introduzca el código de configuración."
+        "description": "Esto cierra la conexión local con HomeKit, elimina las credenciales de emparejamiento y desactiva el Control local (HomeKit). Para emparejar de nuevo más tarde, vuelve a activar el Control local (HomeKit) en Ajustes generales e introduce el código de configuración."
       }
     },
     "abort": {
       "no_zones": "No hay zonas disponibles para configurar.",
-      "integration_not_ready": "Tado CE aún no ha terminado de cargarse. Espere un momento y vuelva a intentarlo."
+      "integration_not_ready": "Tado CE aún no ha terminado de cargarse. Espera un momento y vuelve a intentarlo."
     },
     "error": {
       "interval_out_of_range": "El intervalo de sondeo debe estar comprendido entre 1 y 1440 minutos",
-      "bridge_auth_failed": "Número de serie o código de autenticación del Bridge no válido. Compruébelo e inténtelo de nuevo.",
-      "bridge_unreachable": "No se ha podido conectar con Tado para comprobar los datos del Bridge. Compruebe que Home Assistant tiene conexión a internet e inténtelo de nuevo",
+      "bridge_auth_failed": "Número de serie o código de autenticación del Bridge no válido. Compruébalo e inténtalo de nuevo.",
+      "bridge_unreachable": "No se ha podido conectar con Tado para comprobar los datos del Bridge. Comprueba que Home Assistant tiene conexión a Internet e inténtalo de nuevo",
       "wc_min_exceeds_max": "La temperatura mínima de impulsión no puede superar la temperatura máxima de impulsión",
-      "bridge_serial_invalid": "Solo los Internet Bridge de versión 3 y posteriores (serie que empieza por IB) tienen la API local. Esta serie no empieza por IB, así que puede ser un Bridge más antiguo (prefijo GW) o un error al escribir. La compensación meteorológica necesita un Bridge con la API local.",
-      "homekit_wrong_pin": "El Bridge ha rechazado el código. O bien el código de configuración de HomeKit de 8 dígitos es incorrecto (compruébelo en el Bridge o en la aplicación de Tado), o bien otro controlador de HomeKit (Homebridge, Apple Home o el propio HomeKit de Home Assistant) tiene el Bridge bloqueado. Detenga el otro controlador y vuelva a intentarlo.",
-      "homekit_already_paired": "El Bridge ha rechazado el emparejamiento. Puede que ya esté emparejado con otro controlador (por ejemplo Apple Home) o que todas sus ranuras de emparejamiento estén en uso. Elimine un emparejamiento antiguo y vuelva a intentarlo.",
-      "homekit_network_error": "No se ha podido acceder al Bridge en su red. Compruebe que está encendido y conectado",
+      "bridge_serial_invalid": "Solo los Internet Bridge de versión 3 y posteriores (número de serie que empieza por IB) tienen la API local. Este número de serie no empieza por IB, así que puede ser un Bridge más antiguo (prefijo GW) o un error al escribir. La compensación meteorológica necesita un Bridge con la API local.",
+      "homekit_wrong_pin": "El Bridge ha rechazado el código. O bien el código de configuración de HomeKit de 8 dígitos es incorrecto (compruébalo en el Bridge o en la aplicación de Tado), o bien otro controlador de HomeKit (Homebridge, Apple Home o el propio HomeKit de Home Assistant) tiene el Bridge bloqueado. Detén el otro controlador y vuelve a intentarlo.",
+      "homekit_already_paired": "El Bridge ha rechazado el emparejamiento. Puede que ya esté emparejado con otro controlador (por ejemplo, Apple Home) o que se haya alcanzado el número máximo de emparejamientos. Elimina un emparejamiento antiguo y vuelve a intentarlo.",
+      "homekit_network_error": "No se ha podido acceder al Bridge en tu red. Comprueba que está encendido y conectado",
       "homekit_timeout": "Se ha agotado el tiempo de espera del emparejamiento. El Bridge no ha respondido a tiempo.",
-      "homekit_pairing_failed": "El emparejamiento ha fallado. Inténtelo de nuevo.",
-      "svc_active_sensor_clear": "Smart Valve Control está activado para esta zona y necesita el sensor de temperatura externo. Primero ponga el Modo de Smart Valve Control en «Apagado» y después quite el sensor.",
-      "homekit_max_tries": "Demasiados intentos fallidos. El Bridge está bloqueado temporalmente. Espere unos minutos o reinicie el Bridge y vuelva a intentarlo.",
-      "homekit_busy": "El Bridge está ocupado. Es posible que haya otro emparejamiento en curso. Inténtelo de nuevo dentro de un momento.",
-      "homekit_no_zeroconf": "El emparejamiento con HomeKit requiere el servicio zeroconf de Home Assistant, que no se está ejecutando en este servidor. Añada `default_config:` (o `zeroconf:`) a su archivo configuration.yaml y reinicie el sistema; a continuación, vuelva a intentarlo.",
-      "homekit_pin_format": "Eso no parece un código de configuración de HomeKit. Introduzca el código de 8 dígitos con el formato 123-45-678 (no el código de autenticación de 4 dígitos) que aparece en su Bridge o en la aplicación de Tado.",
-      "homekit_no_bridge_detected": "No se ha encontrado ningún Tado Internet Bridge (versión 3 o posterior) en este hogar. Los Bridges más antiguos (serie GW) no admiten HomeKit, y las unidades Smart AC Control se emparejan por separado con su propio código. Pulse Enviar para volver sin emparejar.",
-      "bridge_credentials_required": "Introduzca tanto el número de serie como el código de autenticación.",
-      "wc_requires_bridge": "La función «Compensación meteorológica» requiere «Internet Bridge». Desactive la función «Compensación meteorológica» o active «Internet Bridge» en «Conexiones de hardware»."
+      "homekit_pairing_failed": "El emparejamiento ha fallado. Inténtalo de nuevo.",
+      "svc_active_sensor_clear": "Smart Valve Control está activado para esta zona y necesita el sensor de temperatura externo. Primero pon el Modo de Smart Valve Control en «Apagado» y después quita el sensor.",
+      "homekit_max_tries": "Demasiados intentos fallidos. El Bridge está bloqueado temporalmente. Espera unos minutos o mantén pulsado el botón de reset del Bridge hasta que el LED parpadee y vuelve a intentarlo.",
+      "homekit_busy": "El Bridge está ocupado. Es posible que haya otro emparejamiento en curso. Inténtalo de nuevo dentro de un momento.",
+      "homekit_no_zeroconf": "El emparejamiento con HomeKit requiere el servicio zeroconf de Home Assistant, que no se está ejecutando en este servidor. Añade `default_config:` (o `zeroconf:`) a tu archivo configuration.yaml y reinicia Home Assistant; a continuación, vuelve a intentarlo.",
+      "homekit_pin_format": "Eso no parece un código de configuración de HomeKit. Introduce el código de 8 dígitos con el formato 123-45-678 (no el código de autenticación de 4 dígitos) que aparece en tu Bridge o en la aplicación de Tado.",
+      "homekit_no_bridge_detected": "No se ha encontrado ningún Tado Internet Bridge (versión 3 o posterior) en este hogar. Los Bridges más antiguos (número de serie que empieza por GW) no admiten HomeKit, y las unidades Smart AC Control se emparejan por separado con su propio código. Pulsa Enviar para volver sin emparejar.",
+      "bridge_credentials_required": "Introduce tanto el número de serie como el código de autenticación.",
+      "wc_requires_bridge": "La función «Compensación meteorológica» requiere «Internet Bridge». Desactiva la función «Compensación meteorológica» o activa «Internet Bridge» en «Conexiones de hardware»."
     }
   }
 }
