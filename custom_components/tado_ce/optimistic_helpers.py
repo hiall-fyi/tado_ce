@@ -1,11 +1,4 @@
-"""Tado CE optimistic state management: 4-layer stale data defense.
-
-Layer 1: Time-window freshness (_optimistic_set_at)
-Layer 2: Sequence numbers (_optimistic_sequence)
-Layer 3: Expected-state confirmation (_expected_* fields)
-Layer 4: Zone-fetch epoch (_optimistic_zone_fetch_epoch): a poll that started after the write bypasses the
-freshness skip and may EXPIRE it; with no such poll a cloud hold is released at the write-protection window.
-"""
+"""Tado CE optimistic state management: holds a written value until a zone fetch confirms or expires it."""
 
 from __future__ import annotations
 
@@ -30,27 +23,20 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# All optimistic tracking fields across entity types.
-# clear_optimistic_state() resets every field present on the entity to None.
 _OPTIMISTIC_FIELDS = (
-    # Universal fields (all entity types)
     "_optimistic_set_at",
     "_optimistic_sequence",
     "_optimistic_preserved",
     "_optimistic_zone_fetch_epoch",
-    # Climate entities (climate_heating.py, climate_ac.py)
     "_expected_hvac_mode",
     "_expected_hvac_action",
     "_expected_target_temperature",
     "_expected_overlay_present",
-    # AC fan and swing axes (climate_ac.py)
     "_expected_fan_mode",
     "_expected_swing_mode",
     "_expected_swing_horizontal_mode",
-    # Water heater entities
     "_expected_operation",
     "_expected_temperature",
-    # Select entities
     "_expected_mode",
 )
 
@@ -66,20 +52,18 @@ class OptimisticUpdateResult(Enum):
     DROPPED = "dropped"
 
 
-def _ledger_slot(entity: object) -> tuple[ZoneWriteLedger, str, str] | None:
-    """The ledger, zone id and ledger key for an entity; None for entities without a zone or a ledger."""
-    ledger = getattr(getattr(entity, "coordinator", None), "write_ledger", None)
+def _ledger_slot(entity: Any) -> tuple[ZoneWriteLedger, str, str] | None:
+    ledger = entity.coordinator.write_ledger
     zone_id = getattr(entity, "_zone_id", None)
     unique_id = getattr(entity, "unique_id", None)
     # HA re-adds the same entity under its new id on a rename, so the key is the unique id, not the entity id.
     key = unique_id if isinstance(unique_id, str) and unique_id else getattr(entity, "entity_id", None)
-    if ledger is None or not zone_id or not key:
+    if not zone_id or not key:
         return None
     return ledger, zone_id, key
 
 
 def _record[T](entity: object, action: Callable[[ZoneWriteLedger, str, str], T]) -> T | None:
-    """Run one helper call against the zone write ledger; a fault in it is logged and never fails the write."""
     slot = _ledger_slot(entity)
     if slot is None:
         return None
@@ -224,6 +208,9 @@ def rearm_hold(entity: Any, intent: WriteIntent) -> None:
     seq = _stamp_hold(entity, entity.coordinator)
     for key, value in intent.target.items():
         setattr(entity, f"_expected_{key}", value)
+    # The revert blanked the source; the reinstated write is the entity's again, so the card shows its source.
+    if intent.source and hasattr(entity, "_last_write_source"):
+        entity._last_write_source = intent.source
     _record(entity, lambda ledger, _zone, _eid: ledger.reinstate(intent, seq))
 
 
@@ -241,16 +228,7 @@ async def set_optimistic_fields(
     expected: dict[str, Any] | None = None,
     preserved_attrs: dict[str, Any] | None = None,
 ) -> None:
-    """Mark an entity as having an in-flight optimistic update.
-
-    Stamps the entity with the current monotonic time, a coordinator
-    sequence number, and the current zone-fetch epoch, records each
-    key in `expected` as `_expected_{key}` on the entity, optionally
-    stores extra attributes to preserve during the window (AC fan /
-    swing modes etc.), and marks the entity fresh in the coordinator.
-    The mark must be awaited before any async_write_ha_state() call
-    so the next poll sees the updated freshness flag.
-    """
+    """Mark an entity as holding an in-flight optimistic update; await it before async_write_ha_state() so the next poll sees the fresh flag."""
     seq = _stamp_hold(entity, coordinator)
     if hasattr(entity, "_last_write_source"):
         entity._last_write_source = source
@@ -305,25 +283,19 @@ def fetch_landed_since_write(entity: object) -> bool:
 
 
 def _has_fresher_zone_poll(entity: object) -> bool:
-    """Return True when a zone fetch has landed since the write, or when there is no coordinator to ask."""
-    if getattr(entity, "coordinator", None) is None:
-        return True
     return fetch_landed_since_write(entity)
 
 
 def _request_still_queued(entity: object) -> bool:
-    """Return True from the announce of a Smart Actions write until its PUT starts."""
     slot = _ledger_slot(entity)
     queued = None if slot is None else slot[0].queued(slot[1])
     if isinstance(queued, bool):
         return queued
-    # No ledger (or a stand-in for one): the timer's own set is the only record of a waiting write.
     debouncer = getattr(getattr(entity, "coordinator", None), "action_debouncer", None)
     return debouncer is not None and getattr(entity, "_zone_id", None) in debouncer.pending_zones
 
 
 def _queued_exemption_applies(entity: object) -> bool:
-    """Return True while a request is still queued and its burst is younger than the hold release."""
     if not _request_still_queued(entity):
         return False
     slot = _ledger_slot(entity)
@@ -333,7 +305,6 @@ def _queued_exemption_applies(entity: object) -> bool:
 
 
 def _hold_release_seconds() -> float:
-    """Return how long an unconfirmed write may be held while no zone fetch lands."""
     from .state_reconciler import WRITE_PROTECTION_WINDOW
 
     return WRITE_PROTECTION_WINDOW.total_seconds()
@@ -346,7 +317,6 @@ def is_held_locally(entity: object) -> bool:
 
 
 def _record_write_timing(entity: object, outcome: str) -> None:
-    """Hand one judging to the coordinator's write timing recorder, if it has one."""
     recorder = getattr(getattr(entity, "coordinator", None), "write_timing", None)
     # A write still queued behind the debounce has not been sent, so no fetch has judged it yet.
     if recorder is not None and not _request_still_queued(entity):
@@ -354,7 +324,6 @@ def _record_write_timing(entity: object, outcome: str) -> None:
 
 
 def _drop_homekit_write(entity: object, reason: str) -> OptimisticUpdateResult:
-    """Forget a HomeKit write nothing will resend, so the next poll shows Tado's value."""
     name = getattr(entity, "_zone_name", getattr(entity, "entity_id", "?"))
     if is_held_locally(entity):
         _LOGGER.info("%s: the room is showing what the thermostat reports; the change made while Tado was unreachable is still held", name)
@@ -366,7 +335,6 @@ def _drop_homekit_write(entity: object, reason: str) -> OptimisticUpdateResult:
 
 
 def _judge_homekit_write(entity: object, entry_id: str | None) -> OptimisticUpdateResult | None:
-    """Ask the ledger to judge an unconfirmed HomeKit put; None leaves other writes to the generic logic."""
     slot = _ledger_slot(entity)
     if slot is None or getattr(entity, "_last_write_source", "") != "homekit":
         return None
@@ -396,15 +364,7 @@ def resolve_optimistic_update(
     api_values: dict[str, Any],
     entry_id: str | None = None,
 ) -> OptimisticUpdateResult:
-    """Decide whether to keep optimistic state or accept the API-reported values.
-
-    Three layers, in order: sequence + expected-state confirmation
-    (preferred), time-window fallback (when the entity has no
-    sequence), and expiry (sequence set but window elapsed without
-    confirmation, and a zone poll newer than the write has landed; with no
-    such poll a cloud-source hold is released at the write-protection window).
-    A `_expected_*` field of None counts as "don't check this key".
-    """
+    """Decide whether to keep optimistic state or accept the API-reported values; an `_expected_*` field of None is not checked."""
     seq = getattr(entity, "_optimistic_sequence", None)
     set_at = getattr(entity, "_optimistic_set_at", None)
 
@@ -432,10 +392,7 @@ def resolve_optimistic_update(
         if verdict is not None:
             return verdict
 
-        # Window elapsed without confirmation: the write likely
-        # failed silently, so accept API state to avoid the entity
-        # getting stuck on a value Tado never agreed to — unless no
-        # fresher zone poll has landed yet to prove that.
+        # An elapsed window without confirmation means the write likely failed silently, unless no fresher zone poll has landed to prove it.
         hass: HomeAssistant | None = getattr(entity, "hass", None)
         window_elapsed = set_at is not None and not is_within_optimistic_window(
             hass, set_at, entry_id=entry_id,  # type: ignore[arg-type]
@@ -488,7 +445,6 @@ def resolve_optimistic_update(
         )
         return OptimisticUpdateResult.PRESERVE_OPTIMISTIC
 
-    # Time-window fallback (entity has no sequence, e.g. some switches).
     hass = getattr(entity, "hass", None)
     if hass and is_within_optimistic_window(hass, set_at, entry_id=entry_id):
         _LOGGER.debug(

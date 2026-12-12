@@ -76,7 +76,6 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _classify_comfort_deviation(deviation: float) -> str:
-    """Classify comfort level based on temperature deviation from target."""
     if deviation < _COMFORT_FREEZING_THRESHOLD:
         return "Freezing"
     if deviation < _COMFORT_COLD_THRESHOLD:
@@ -95,7 +94,6 @@ def _classify_comfort_deviation(deviation: float) -> str:
 def _extract_mold_risk_data(
     zone_data: dict[str, Any], hass: HomeAssistant, zone_id: str, coordinator: TadoDataUpdateCoordinator,
 ) -> tuple[float, float, float, float | None, float | None, str, float, float] | None:
-    """Extract shared mold risk data (humidity, temps, dew point) from zone data."""
     sensor_data = zone_data.get("sensorDataPoints") or {}
     humidity = (sensor_data.get("humidity") or {}).get("percentage")
     if humidity is None:
@@ -128,14 +126,7 @@ def _extract_mold_risk_data(
 
 
 class TadoMoldRiskSensor(TadoZoneSensor):
-    """Mold risk indicator sensor (state = Critical / High / Medium / Low).
-
-    Risk Levels (based on condensation margin):
-    - Critical: <3°C margin (high mold risk, condensation likely)
-    - High: 3-5°C margin (elevated risk, monitor closely)
-    - Medium: 5-7°C margin (moderate risk, improve ventilation)
-    - Low: >7°C margin (safe, good conditions)
-    """
+    """Mold risk level (Critical, High, Medium or Low) from the margin between effective temperature and dew point."""
 
     _attr_has_entity_name = True
 
@@ -148,16 +139,15 @@ class TadoMoldRiskSensor(TadoZoneSensor):
         self._attr_unique_id = f"tado_ce_{coordinator.home_id}_{_meta.unique_id_suffix.format(zone_id=zone_id)}"
         self._attr_entity_category = get_entity_category(_meta)
 
-        # Attributes
-        self._room_temp: float | None = None  # Room temp from Tado sensor
-        self._effective_temp: float | None = None  # Effective temp used for calculation
+        self._room_temp: float | None = None
+        self._effective_temp: float | None = None
         self._humidity: float | None = None
         self._dew_point: float | None = None
         self._margin: float | None = None
-        self._temperature_source: str = "unknown"  # Track which tier is active
-        self._outdoor_temp: float | None = None  # For surface temp calculation
-        self._surface_temp: float | None = None  # Calculated surface temp
-        self._surface_temp_offset: float = 0.0  # Calibration offset
+        self._temperature_source: str = "unknown"
+        self._outdoor_temp: float | None = None
+        self._surface_temp: float | None = None
+        self._surface_temp_offset: float = 0.0
         self._recommendation: str = ""
 
     @property
@@ -173,11 +163,11 @@ class TadoMoldRiskSensor(TadoZoneSensor):
                 _calculate_surface_rh(self._effective_temp, self._dew_point)
                 if self._effective_temp is not None and self._dew_point is not None
                 else None
-            ),  # RH at surface (mold risk %)
+            ),
             "temperature_source": self._temperature_source,
             "outdoor_temperature": self._outdoor_temp,
             "surface_temperature": round(self._surface_temp, 1) if self._surface_temp is not None else None,
-            "surface_temp_offset": self._surface_temp_offset,  # Calibration offset
+            "surface_temp_offset": self._surface_temp_offset,
             **self._base_zone_attributes,
             "recommendation": _strip_zone_prefix(self._recommendation, self._zone_name),
         }
@@ -195,7 +185,6 @@ class TadoMoldRiskSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -224,14 +213,12 @@ class TadoMoldRiskSensor(TadoZoneSensor):
                 self._dew_point,
             ) = result
 
-            # Calculate margin (difference between effective temperature and dew point)
             margin_exact = self._effective_temp - self._dew_point
             self._margin = round(margin_exact, 1)  # Rounded for display only
 
-            # Determine risk level using exact margin to preserve monotonicity
+            # The risk level uses the exact margin so a warmer room never raises the risk.
             self._attr_native_value = classify_mold_risk_by_margin(margin_exact)
 
-            # Get target temperature from zone data for specific recommendations
             target_temp = None
             if zone_data:
                 setting = zone_data.get("setting") or {}
@@ -250,6 +237,7 @@ class TadoMoldRiskSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Environment Sensor: zone %s mold risk update failed "
                 "(%s), marking unavailable until the next poll",
@@ -259,7 +247,7 @@ class TadoMoldRiskSensor(TadoZoneSensor):
 
 
 class TadoMoldRiskPercentageSensor(TadoZoneSensor):
-    """Mold risk percentage sensor: surface relative humidity (mold grows above ~70-80%)."""
+    """Mold risk percentage sensor, the relative humidity at the surface."""
 
     _attr_has_entity_name = True
 
@@ -275,7 +263,6 @@ class TadoMoldRiskPercentageSensor(TadoZoneSensor):
         self._attr_native_unit_of_measurement = "%"
         self._attr_state_class = SensorStateClass.MEASUREMENT
 
-        # Attributes
         self._room_temp: float | None = None
         self._effective_temp: float | None = None
         self._humidity: float | None = None
@@ -298,7 +285,6 @@ class TadoMoldRiskPercentageSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -327,7 +313,6 @@ class TadoMoldRiskPercentageSensor(TadoZoneSensor):
                 self._dew_point,
             ) = result
 
-            # Calculate surface RH (mold risk percentage)
             surface_rh = (
                 _calculate_surface_rh(self._effective_temp, self._dew_point)
                 if self._effective_temp is not None and self._dew_point is not None
@@ -341,6 +326,7 @@ class TadoMoldRiskPercentageSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Environment Sensor: zone %s mold risk percentage "
                 "update failed (%s), marking unavailable until the "
@@ -351,25 +337,7 @@ class TadoMoldRiskPercentageSensor(TadoZoneSensor):
 
 
 class TadoCondensationRiskSensor(TadoZoneSensor):
-    """Condensation risk sensor for all climate zones.
-
-    AC zones: condensation on window exterior when AC cools room.
-    HEATING zones: condensation on window interior when indoor
-            humidity is high and window inner surface drops below indoor dew point.
-
-    Uses per-zone window_type configuration for U-value.
-
-    Heating Risk Levels (aligned with Mold Risk, accounts for cold spots):
-    - None: >7°C margin (safe)
-    - Low: 5-7°C margin (monitor)
-    - Medium: 3-5°C margin (condensation likely on coldest spots)
-    - High: 1-3°C margin (condensation actively forming)
-    - Critical: ≤1°C margin (heavy condensation)
-
-    AC zones use the original thresholds (Critical <2, High 2-4, Medium 4-6, Low >6).
-
-    State: Risk level text (Critical/High/Medium/Low/None)
-    """
+    """Condensation risk from the indoor dew point and window inner surface (heating) or the outdoor dew point and window outer surface (AC)."""
 
     _attr_has_entity_name = True
 
@@ -382,19 +350,16 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
         self._attr_unique_id = f"tado_ce_{coordinator.home_id}_{_meta.unique_id_suffix.format(zone_id=zone_id)}"
         self._attr_entity_category = get_entity_category(_meta)
 
-        # Common attributes
         self._room_temp: float | None = None
         self._outdoor_temp: float | None = None
         self._margin: float | None = None
         self._window_type: str = "double_pane"
         self._u_value: float | None = None
         self._recommendation: str = ""
-        # AC-specific attributes
         self._outdoor_humidity: float | None = None
         self._outdoor_dew_point: float | None = None
         self._window_outer_surface_temp: float | None = None
 
-        # Heating-specific attributes
         self._indoor_humidity: float | None = None
         self._indoor_dew_point: float | None = None
         self._surface_temperature: float | None = None
@@ -445,7 +410,6 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -458,7 +422,6 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
                 self._data_present = False
                 return
 
-            # Get room temperature (common to both zone types)
             sensor_data = zone_data.get("sensorDataPoints") or {}
             room_temp = (sensor_data.get("insideTemperature") or {}).get("celsius")
             if room_temp is None:
@@ -467,7 +430,6 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
 
             self._room_temp = room_temp
 
-            # Get config_manager and zone_config_manager from coordinator
             config_manager = self.coordinator.config_manager
             zone_config_manager = self.coordinator.zone_config_manager
 
@@ -475,7 +437,6 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
                 self._data_present = False
                 return
 
-            # Get window type from per-zone config or global config
             self._window_type = zone_config_manager.get_effective_window_type(
                 self._zone_id, config_manager,
             )
@@ -487,6 +448,7 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
                 self._update_ac(config_manager)
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Environment Sensor: zone %s condensation risk update "
                 "failed (%s), marking unavailable until the next poll",
@@ -497,7 +459,6 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
             self._publish_condensation()
 
     def _publish_condensation(self) -> None:
-        """Publish the current risk, or an unavailable state that consumers ignore."""
         if self._data_present:
             payload = {"state": self._attr_native_value, "recommendation": self._recommendation}
         else:
@@ -506,8 +467,6 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
 
     @callback
     def _update_heating(self, sensor_data: dict[str, Any], config_manager: ConfigurationManager) -> None:
-        """Update condensation risk for HEATING zones (indoor dew point vs window inner surface)."""
-        # Get indoor humidity from zone sensor data
         humidity = (sensor_data.get("humidity") or {}).get("percentage")
         if humidity is None:
             self._data_present = False
@@ -515,11 +474,8 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
 
         self._indoor_humidity = humidity
 
-        # Calculate indoor dew point
         self._indoor_dew_point = _calculate_dew_point(self._room_temp, humidity)  # type: ignore[arg-type]
 
-        # Get outdoor temperature for surface temp calculation
-        # Fallback to room temp if outdoor not available (same as Mold Risk Tier 2)
         outdoor_entity = config_manager.get_outdoor_temp_entity()
         outdoor_temp = None
         if outdoor_entity:
@@ -528,14 +484,12 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
 
         effective_outdoor = outdoor_temp if outdoor_temp is not None else self._room_temp
 
-        # Calculate window inner surface temperature (same formula as Mold Risk)
         self._surface_temperature = _calculate_surface_temperature(
             self._room_temp,  # type: ignore[arg-type]
             effective_outdoor,  # type: ignore[arg-type]
             self._u_value,  # type: ignore[arg-type]
         )
 
-        # Apply surface_temp_offset if configured
         zone_config_manager = self.coordinator.zone_config_manager
         if zone_config_manager:
             offset = zone_config_manager.get_zone_value(
@@ -546,14 +500,10 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
             if offset:
                 self._surface_temperature = self._surface_temperature + float(offset)
 
-        # Margin = surface_temp - indoor_dew_point
-        # Positive = safe, Negative = condensation occurring
+        # A negative margin means the surface is below the dew point.
         margin_exact = self._surface_temperature - self._indoor_dew_point
         self._margin = round(margin_exact, 1)  # Rounded for display only
 
-        # Heating zone risk levels (aligned with Mold Risk thresholds)
-        # Real-world condensation occurs at higher margins than theoretical
-        # because window edges/corners are 3-5°C colder than calculated average
         self._attr_native_value = classify_condensation_risk(margin_exact, "HEATING")
 
         self._recommendation = calculate_heating_condensation_recommendation(
@@ -569,8 +519,6 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
 
     @callback
     def _update_ac(self, config_manager: ConfigurationManager) -> None:
-        """Update condensation risk for AC zones (outdoor dew point vs window outer surface)."""
-        # Get outdoor temperature
         outdoor_entity = config_manager.get_outdoor_temp_entity()
         if not outdoor_entity:
             self._data_present = False
@@ -581,27 +529,22 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
             self._data_present = False
             return
 
-        # Get outdoor humidity (from weather entity)
         self._outdoor_humidity = _get_outdoor_humidity(self.hass, outdoor_entity)
         if self._outdoor_humidity is None:
             self._data_present = False
             return
 
-        # Calculate outdoor dew point
         self._outdoor_dew_point = _calculate_dew_point(self._outdoor_temp, self._outdoor_humidity)
 
-        # Calculate window outer surface temperature
         self._window_outer_surface_temp = _calculate_surface_temperature(
             self._outdoor_temp,
             self._room_temp,  # type: ignore[arg-type]
             self._u_value,  # type: ignore[arg-type]
         )
 
-        # Calculate margin (difference between window outer surface temp and outdoor dew point)
         margin_exact = self._window_outer_surface_temp - self._outdoor_dew_point
         self._margin = round(margin_exact, 1)  # Rounded for display only
 
-        # AC zone risk levels
         self._attr_native_value = classify_condensation_risk(margin_exact, "AIR_CONDITIONING")
 
         zone_data = self._get_zone_data()
@@ -622,7 +565,7 @@ class TadoCondensationRiskSensor(TadoZoneSensor):
 
 
 class TadoSurfaceTemperatureSensor(TadoZoneSensor):
-    """Surface temperature sensor for calibration workflows (laser thermometer cross-check)."""
+    """Estimated window surface temperature, with the calibration offset added when one is set."""
 
     _attr_has_entity_name = True
 
@@ -639,7 +582,6 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = 1
 
-        # Attributes
         self._room_temp: float | None = None
         self._outdoor_temp: float | None = None
         self._window_type: str = "double_pane"
@@ -662,20 +604,18 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
     @callback
     def update(self) -> None:
-        """Update surface temperature using 2-tier calculation strategy."""
+        """Estimate the surface temperature from the outdoor temperature, else report the room temperature."""
         try:
             zone_data = self._get_zone_data()
             if not zone_data:
                 self._data_present = False
                 return
 
-            # Get room temperature
             sensor_data = zone_data.get("sensorDataPoints") or {}
             room_temp = (sensor_data.get("insideTemperature") or {}).get("celsius")
             if room_temp is None:
@@ -684,12 +624,10 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
 
             self._room_temp = room_temp
 
-            # Get config_manager and zone_config_manager from coordinator
             config_manager = self.coordinator.config_manager
             zone_config_manager = self.coordinator.zone_config_manager
 
             if not config_manager:
-                # Fallback to room temperature
                 self._attr_native_value = room_temp
                 self._calculation_method = "room_average"
                 self._outdoor_temp = None
@@ -699,7 +637,6 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
                 self._data_present = True
                 return
 
-            # Try Tier 1: Surface temperature estimation
             outdoor_entity = config_manager.get_outdoor_temp_entity()
 
             if outdoor_entity:
@@ -716,14 +653,12 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
                     self._u_value = zone_config_manager.get_window_u_value(self._zone_id, config_manager)
                     self._offset_applied = zone_config_manager.get_surface_temp_offset(self._zone_id)
 
-                    # Calculate surface temperature
                     surface_temp = _calculate_surface_temperature(
                         room_temp,
                         self._outdoor_temp,
                         self._u_value,
                     )
 
-                    # Apply offset (for calibration)
                     if self._offset_applied != 0.0:
                         surface_temp = surface_temp + self._offset_applied
                         self._calculation_method = "calibrated_surface"
@@ -734,7 +669,6 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
                     self._data_present = True
                     return
 
-            # Tier 2: Fallback to room temperature
             self._attr_native_value = room_temp
             self._calculation_method = "room_average"
             self._outdoor_temp = None
@@ -744,6 +678,7 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Environment Sensor: zone %s surface temperature "
                 "update failed (%s), marking unavailable until the "
@@ -754,7 +689,7 @@ class TadoSurfaceTemperatureSensor(TadoZoneSensor):
 
 
 class TadoDewPointSensor(TadoZoneSensor):
-    """Dew point temperature sensor (Magnus-Tetens, °C, for automation workflows)."""
+    """Dew point temperature sensor in °C."""
 
     _attr_has_entity_name = True
 
@@ -771,7 +706,6 @@ class TadoDewPointSensor(TadoZoneSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = 1
 
-        # Attributes
         self._room_temp: float | None = None
         self._humidity: float | None = None
 
@@ -787,7 +721,6 @@ class TadoDewPointSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -800,7 +733,6 @@ class TadoDewPointSensor(TadoZoneSensor):
                 self._data_present = False
                 return
 
-            # Get temperature and humidity from zone data
             sensor_data = zone_data.get("sensorDataPoints") or {}
             self._room_temp = (sensor_data.get("insideTemperature") or {}).get("celsius")
             self._humidity = (sensor_data.get("humidity") or {}).get("percentage")
@@ -809,11 +741,11 @@ class TadoDewPointSensor(TadoZoneSensor):
                 self._data_present = False
                 return
 
-            # Calculate dew point using Magnus-Tetens formula
             self._attr_native_value = round(_calculate_dew_point(self._room_temp, self._humidity), 1)
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Environment Sensor: zone %s dew point update failed "
                 "(%s), marking unavailable until the next poll",
@@ -823,7 +755,7 @@ class TadoDewPointSensor(TadoZoneSensor):
 
 
 class TadoAbsoluteHumiditySensor(TadoZoneSensor):
-    """Absolute humidity sensor (Magnus-Tetens, g/m³, for automation workflows)."""
+    """Absolute humidity sensor in g/m³."""
 
     _attr_has_entity_name = True
 
@@ -840,7 +772,6 @@ class TadoAbsoluteHumiditySensor(TadoZoneSensor):
         self._attr_state_class = SensorStateClass.MEASUREMENT
         self._attr_suggested_display_precision = 1
 
-        # Attributes
         self._room_temp: float | None = None
         self._humidity: float | None = None
 
@@ -856,7 +787,6 @@ class TadoAbsoluteHumiditySensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -883,6 +813,7 @@ class TadoAbsoluteHumiditySensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Environment Sensor: zone %s absolute humidity update failed "
                 "(%s), marking unavailable until the next poll",
@@ -892,12 +823,7 @@ class TadoAbsoluteHumiditySensor(TadoZoneSensor):
 
 
 class TadoComfortLevelSensor(TadoZoneSensor):
-    """Comfort level sensor using ASHRAE 55 adaptive comfort (with humidity suffix).
-
-    Comfort target = 0.31 * outdoor_temp + 17.8°C, ±3°C acceptable band (90% acceptability).
-    Falls back to latitude-based seasonal thresholds when outdoor temp unavailable.
-    State: combined comfort text (e.g., "Comfortable", "Cool Dry").
-    """
+    """Comfort level from the ASHRAE 55 adaptive model, or seasonal thresholds without an outdoor temperature, plus a humidity suffix."""
 
     _attr_has_entity_name = True
 
@@ -910,7 +836,6 @@ class TadoComfortLevelSensor(TadoZoneSensor):
         self._attr_unique_id = f"tado_ce_{coordinator.home_id}_{_meta.unique_id_suffix.format(zone_id=zone_id)}"
         self._attr_entity_category = get_entity_category(_meta)
 
-        # Attributes
         self._temperature: float | None = None
         self._humidity: float | None = None
         self._outdoor_temp: float | None = None
@@ -956,12 +881,10 @@ class TadoComfortLevelSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
     def _get_hvac_mode_from_coordinator(self) -> str | None:
-        """Get HVAC mode from coordinator data (no cross-entity hass.states.get)."""
         coord_data = self.coordinator.data or {}
         zone_states = get_zone_states(coord_data)
         zone_state = zone_states.get(self._zone_id) or zone_states.get(str(self._zone_id))
@@ -970,7 +893,7 @@ class TadoComfortLevelSensor(TadoZoneSensor):
         setting = zone_state.get("setting") or {}
         power = setting.get("power")
         overlay_type = zone_state.get("overlayType")
-        # Tado still shows the room off, but our own held switch-on is newer than that data.
+        # A cloud OFF is stale while a switch-on of ours is held.
         if power == "ON" or owes_held_on(self.coordinator, self._zone_id):
             return "heat" if overlay_type == "MANUAL" else "auto"
         if overlay_type == "MANUAL":
@@ -979,7 +902,7 @@ class TadoComfortLevelSensor(TadoZoneSensor):
 
     @callback
     def update(self) -> None:
-        """Update air comfort using adaptive comfort model."""
+        """Update the comfort level and its recommendation."""
         try:
             zone_data = self._get_zone_data()
             if not zone_data:
@@ -999,7 +922,6 @@ class TadoComfortLevelSensor(TadoZoneSensor):
             else:
                 self._dew_point = None
 
-            # Compute Heat Index (warm side only)
             if (
                 self._temperature is not None
                 and self._humidity is not None
@@ -1011,7 +933,6 @@ class TadoComfortLevelSensor(TadoZoneSensor):
                 self._heat_index = None
                 self._heat_risk_level = None
 
-            # Get outdoor temperature from config
             config_manager_ref = self.coordinator.config_manager
             if config_manager_ref:
                 _ot_entity = config_manager_ref.get_outdoor_temp_entity()
@@ -1020,7 +941,6 @@ class TadoComfortLevelSensor(TadoZoneSensor):
             else:
                 self._outdoor_temp = None
 
-            # Calculate comfort level
             if self._outdoor_temp is not None:
                 comfort_level = self._calculate_adaptive_comfort()
                 self._comfort_model = "adaptive"
@@ -1045,6 +965,7 @@ class TadoComfortLevelSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Environment Sensor: zone %s comfort level update "
                 "failed (%s), marking unavailable until the next poll",
@@ -1053,7 +974,6 @@ class TadoComfortLevelSensor(TadoZoneSensor):
             self._data_present = False
 
     def _calculate_adaptive_comfort(self) -> str:
-        """Calculate comfort using ASHRAE 55 Adaptive Comfort model (0.31*outdoor + 17.8°C, ±3°C band)."""
         latitude = 51.5 if not self.hass else (self.hass.config.latitude or 51.5)
         day_of_year = dt_util.now().timetuple().tm_yday
         self._comfort_temp, deviation = compute_comfort_target(
@@ -1066,7 +986,6 @@ class TadoComfortLevelSensor(TadoZoneSensor):
         return _classify_comfort_deviation(deviation)
 
     def _calculate_seasonal_comfort(self) -> str:
-        """Calculate comfort using latitude-based seasonal thresholds."""
         latitude = 51.5 if not self.hass else (self.hass.config.latitude or 51.5)
         day_of_year = dt_util.now().timetuple().tm_yday
         self._comfort_temp, deviation = compute_comfort_target(
@@ -1079,7 +998,6 @@ class TadoComfortLevelSensor(TadoZoneSensor):
         return _classify_comfort_deviation(deviation)
 
     def _get_humidity_suffix(self) -> str:
-        """Get humidity suffix for comfort display (Dry <35%, Humid >70%)."""
         level = classify_humidity_level(self._humidity)
         if level == "dry":
             return " Dry"

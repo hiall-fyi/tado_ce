@@ -1,4 +1,4 @@
-"""Tado CE write timing: opt-in counters of how long Tado takes to show a write, counts only."""
+"""Opt-in counters of how long Tado takes to show a write, counts only."""
 
 from __future__ import annotations
 
@@ -7,22 +7,17 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Final
 
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .data_loader import STORE_VERSION
 from .zone_signals import fresher_than
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
-
     from .config_manager import ConfigurationManager
     from .data_loader import DataLoader
 
 _LOGGER = logging.getLogger(__name__)
 
 STORE_NAME: Final = "write_timing"
-# 2: 5.0.0 counts HomeKit judgings by the ledger's rules, so a 4.6.0 (schema 1) table is not mixed in.
 SCHEMA_VERSION: Final = 2
 COUNT_CAP: Final = 10000
 
@@ -55,24 +50,15 @@ def age_bucket(age_seconds: float) -> str:
 
 
 def _day_start() -> float:
-    """Return the start of today (UTC) as a timestamp, so the file never holds the time of one change."""
+    # Day granularity, so the file never holds the time of one change.
     now = time.time()
     return now - now % 86400
-
-
-async def async_remove_saved_counts(hass: HomeAssistant, home_id: str | None) -> None:
-    """Delete this home's saved write timing counters, and nothing else."""
-    if home_id:
-        # Named here as a literal so the store-cleanup scan of the removal path sees it.
-        store_name = "write_timing"
-        await Store(hass, STORE_VERSION, f"tado_ce/{store_name}_{home_id}").async_remove()
 
 
 class WriteTimingRecorder:
     """Counts, per route, zone kind, age bucket and outcome, how a zone fetch judged a write."""
 
     def __init__(self, config_manager: ConfigurationManager | None, data_loader: DataLoader | None) -> None:
-        """Bind the opt-in option reader and the store owner; collecting starts empty."""
         self._config_manager = config_manager
         self._data_loader = data_loader
         self._counts: Counts = {}
@@ -116,7 +102,6 @@ class WriteTimingRecorder:
             _LOGGER.debug("Write Timing: load failure detail", exc_info=True)
 
     def _adopt(self, saved: object) -> None:
-        """Take over saved counters of the current schema, keeping only known keys and capped integers."""
         self._forget()
         if not isinstance(saved, dict) or saved.get("schema") != SCHEMA_VERSION:
             return
@@ -187,7 +172,6 @@ class WriteTimingRecorder:
 
     @staticmethod
     def _route_of(entity: object) -> str | None:
-        """Return homekit or cloud, or None when the entity has no route."""
         fixed = getattr(entity, "_write_timing_fixed_route", None)
         if fixed in ROUTES:
             return str(fixed)
@@ -196,7 +180,6 @@ class WriteTimingRecorder:
 
     @staticmethod
     def _newer_fetch(entity: object) -> datetime | None:
-        """Return the start of the judged fetch when both epochs exist and it started after the write."""
         written = getattr(entity, "_optimistic_zone_fetch_epoch", None)
         coordinator = getattr(entity, "coordinator", None)
         if written is None or coordinator is None:
@@ -221,7 +204,7 @@ class WriteTimingRecorder:
             _LOGGER.debug("Write Timing: save failure detail", exc_info=True)
 
     def _snapshot(self) -> dict[str, Any]:
-        """Return the full fixed table in fixed order, zeros included, so neither shape nor order says what happened first."""
+        # The full table in a fixed order, zeros included, so neither its shape nor its order shows what happened first.
         return {
             route: {
                 kind: {
@@ -238,7 +221,6 @@ class WriteTimingRecorder:
 
 
 def _has_path(raw: Any, *keys: str) -> bool:
-    """Return True when every level of `raw` down `keys` is a dict holding the next key."""
     node = raw
     for key in keys:
         if not isinstance(node, dict) or key not in node:

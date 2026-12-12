@@ -1,9 +1,4 @@
-"""Tado CE configuration manager: typed reads from `config_entry.options` with validation.
-
-Reads live from `config_entry.options` on every access so users get
-real-time effect when they flip a runtime-only toggle, falling back to
-a snapshot taken at construction only when the live options are empty.
-"""
+"""Typed, validated reads of the config entry options, taken live on every access."""
 
 from __future__ import annotations
 
@@ -23,31 +18,29 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 _flow_limit_logged: set[tuple[str, float]] = set()
 
-# Default configuration values
 DEFAULT_WEATHER_ENABLED = False
 DEFAULT_MOBILE_DEVICES_ENABLED = False
 DEFAULT_MOBILE_DEVICES_FREQUENT_SYNC = False
 DEFAULT_OFFSET_ENABLED = False
-DEFAULT_QUOTA_RESERVE_ENABLED = True  # Quota Reserve Protection default ON
+DEFAULT_QUOTA_RESERVE_ENABLED = True
 DEFAULT_DAY_START_HOUR = 7
 DEFAULT_NIGHT_START_HOUR = 23
 MIN_HOUR: int = 0
 MAX_HOUR: int = 23
 DEFAULT_API_HISTORY_RETENTION_DAYS = 14  # 0 = keep forever
 DEFAULT_HOT_WATER_TIMER_DURATION = 60  # minutes
-DEFAULT_REFRESH_DEBOUNCE_SECONDS = 15  # Debounce delay for immediate refresh
+DEFAULT_REFRESH_DEBOUNCE_SECONDS = 15
 MIN_REFRESH_DEBOUNCE_SECONDS: int = 1
 MAX_REFRESH_DEBOUNCE_SECONDS: int = 60
-DEFAULT_SCHEDULE_CALENDAR_ENABLED = False  # Schedule Calendar (opt-in)
-DEFAULT_SMART_COMFORT_ENABLED = False  # Smart Comfort analytics (opt-in)
-DEFAULT_WRITE_TIMING_ENABLED = False  # Write timing counters (opt-in)
-DEFAULT_OUTDOOR_TEMP_ENTITY = ""  # Outdoor temperature entity for weather compensation
-DEFAULT_BOILER_FLOW_TEMP_ENTITY = ""  # External boiler flow-temp entity for bridgeless homes
-DEFAULT_USE_FEELS_LIKE = False  # Use feels-like temperature instead of actual
-DEFAULT_SMART_COMFORT_HISTORY_DAYS = 7  # Days of temperature history to keep for rate calculation
-DEFAULT_MOLD_RISK_WINDOW_TYPE = "double_pane"  # Window type for mold risk surface temperature calculation
+DEFAULT_SCHEDULE_CALENDAR_ENABLED = False
+DEFAULT_SMART_COMFORT_ENABLED = False
+DEFAULT_WRITE_TIMING_ENABLED = False
+DEFAULT_OUTDOOR_TEMP_ENTITY = ""
+DEFAULT_BOILER_FLOW_TEMP_ENTITY = ""
+DEFAULT_USE_FEELS_LIKE = False
+DEFAULT_SMART_COMFORT_HISTORY_DAYS = 7
+DEFAULT_MOLD_RISK_WINDOW_TYPE = "double_pane"
 
-# Validation constants
 MIN_SMART_COMFORT_HISTORY_DAYS = 1
 MAX_SMART_COMFORT_HISTORY_DAYS = 30
 
@@ -61,17 +54,11 @@ class ConfigurationManager:
         self._hass = hass
 
     def _get_option(self, key: str, default: Any) -> Any:
-        """Read option live from config_entry.options for real-time effect, falling back to cached snapshot."""
         if self._config_entry and self._config_entry.options:
             return self._config_entry.options.get(key, default)
         return self._options.get(key, default)
 
     def _get_int_option(self, key: str, default: int, min_val: int, max_val: int) -> int:
-        """Get integer option with float→int conversion and range validation.
-
-        Handles HA NumberSelector (returns float), legacy TextSelector (returns str),
-        and out-of-range values (returns default with warning).
-        """
         value = self._get_option(key, default)
         if isinstance(value, float):
             value = int(value)
@@ -97,7 +84,6 @@ class ConfigurationManager:
         return value
 
     def _get_float_option(self, key: str, default: float, min_val: float, max_val: float, *, log: bool = True) -> float:
-        """Read a float option, falling back to `default` when missing or out of range; log=False keeps the fallback silent."""
         value = self._get_option(key, default)
         if isinstance(value, (int, float)) and min_val <= value <= max_val:
             return float(value)
@@ -126,7 +112,7 @@ class ConfigurationManager:
         return self._get_option("mobile_devices_enabled", DEFAULT_MOBILE_DEVICES_ENABLED)  # type: ignore[no-any-return]
 
     def get_mobile_devices_frequent_sync(self) -> bool:
-        """Check if mobile devices should be synced every quick sync."""
+        """Check if frequent mobile device sync is enabled."""
         return self._get_option("mobile_devices_frequent_sync", DEFAULT_MOBILE_DEVICES_FREQUENT_SYNC)  # type: ignore[no-any-return]
 
     def get_presence_min_refresh_minutes(self) -> int:
@@ -176,11 +162,11 @@ class ConfigurationManager:
         return self._get_option("offset_enabled", DEFAULT_OFFSET_ENABLED)  # type: ignore[no-any-return]
 
     def get_home_state_sync_enabled(self) -> bool:
-        """Check if home state sync is enabled (for away mode switch and climate presets)."""
+        """Check if home state sync is enabled."""
         return self._get_option("home_state_sync_enabled", False)  # type: ignore[no-any-return]
 
     def get_quota_reserve_enabled(self) -> bool:
-        """Check if Quota Reserve Protection is enabled (pauses polling at low quota, blocks manual actions at critical)."""
+        """Check if Quota Reserve Protection is enabled."""
         return self._get_option("quota_reserve_enabled", DEFAULT_QUOTA_RESERVE_ENABLED)  # type: ignore[no-any-return]
 
     def get_day_start_hour(self) -> int:
@@ -192,7 +178,6 @@ class ConfigurationManager:
         return self._get_int_option("night_start_hour", DEFAULT_NIGHT_START_HOUR, MIN_HOUR, MAX_HOUR)
 
     def _get_optional_interval(self, key: str) -> int | None:
-        """Read an optional polling interval; `None` when missing, blank, or invalid."""
         interval = self._get_option(key, None)
         if interval is None:
             return None
@@ -241,7 +226,7 @@ class ConfigurationManager:
         return normalise_timer_minutes(raw)
 
     def get_refresh_debounce_seconds(self) -> int:
-        """Get refresh debounce delay in seconds (higher = fewer API calls, slower UI; default 15)."""
+        """Get refresh debounce delay in seconds (1-60, default 15)."""
         return self._get_int_option("refresh_debounce_seconds", DEFAULT_REFRESH_DEBOUNCE_SECONDS, MIN_REFRESH_DEBOUNCE_SECONDS, MAX_REFRESH_DEBOUNCE_SECONDS)
 
     def get_schedule_calendar_enabled(self) -> bool:
@@ -257,7 +242,7 @@ class ConfigurationManager:
         return self._get_option("write_timing_enabled", DEFAULT_WRITE_TIMING_ENABLED) is True
 
     def get_outdoor_temp_entity(self) -> str:
-        """Get the outdoor temperature entity for weather compensation (any provider)."""
+        """Get the outdoor temperature entity for weather compensation."""
         return self._get_option("outdoor_temp_entity", DEFAULT_OUTDOOR_TEMP_ENTITY)  # type: ignore[no-any-return]
 
     def get_boiler_flow_temp_entity(self) -> str:
@@ -267,7 +252,7 @@ class ConfigurationManager:
         )
 
     def get_use_feels_like(self) -> bool:
-        """Check if feels-like (apparent) temperature should be used for weather compensation."""
+        """Check if the feels-like temperature is used instead of the actual one."""
         return self._get_option("use_feels_like", DEFAULT_USE_FEELS_LIKE)  # type: ignore[no-any-return]
 
     def get_smart_comfort_history_days(self) -> int:
@@ -278,7 +263,6 @@ class ConfigurationManager:
         """Get the window type for mold risk surface temperature calculation (window U-value)."""
         window_type = self._get_option("mold_risk_window_type", DEFAULT_MOLD_RISK_WINDOW_TYPE)
 
-        # Validate against known window types
         from .const import WINDOW_U_VALUES
 
         if window_type not in WINDOW_U_VALUES:
@@ -293,7 +277,7 @@ class ConfigurationManager:
         return window_type  # type: ignore[no-any-return]
 
     def get_adaptive_preheat_enabled(self) -> bool:
-        """Check if Adaptive Preheat is enabled (local replacement for Tado's cloud Early Start)."""
+        """Check if Adaptive Preheat is enabled."""
         return self._get_option("adaptive_preheat_enabled", False)  # type: ignore[no-any-return]
 
     def get_heating_cycle_min_cycles(self) -> int:
@@ -313,7 +297,7 @@ class ConfigurationManager:
         return self._get_option("thermal_analytics_enabled", False)  # type: ignore[no-any-return]
 
     def get_thermal_analytics_zones(self) -> list[str]:
-        """Get list of zone IDs enabled for Thermal Analytics (empty list = all zones with heatingPower)."""
+        """Get the zone IDs enabled for Thermal Analytics (an empty list means every zone with heating power)."""
         zones = self._get_option("thermal_analytics_zones", [])
         if isinstance(zones, list):
             return [str(z) for z in zones]
@@ -351,7 +335,6 @@ class ConfigurationManager:
         return self._get_float_option("wc_curve_k", 0.02, 0.005, 0.10)
 
     def _get_flow_limit_option(self, key: str, default: float, max_val: float, *, log: bool = True) -> float:
-        """Read a flow limit option, raising a stored number below the bridge floor to the floor (logged once per value unless log=False)."""
         value = self._get_option(key, default)
         if isinstance(value, (int, float)) and not isinstance(value, bool) and value < MIN_FLOW_TEMP:
             # once per stored value: this runs on every poll
@@ -389,7 +372,7 @@ class ConfigurationManager:
         return self._get_option("wc_room_compensation_enabled", False)  # type: ignore[no-any-return]
 
     def get_wc_room_compensation_factor(self) -> float:
-        """Get the room compensation factor in °C flow per °C indoor deviation (1.0-5.0, default 3.0)."""
+        """Get the room compensation factor (1.0-5.0, default 3.0)."""
         return self._get_float_option("wc_room_compensation_factor", 3.0, 1.0, 5.0)
 
     def get_wc_step_size(self) -> float:
@@ -399,10 +382,6 @@ class ConfigurationManager:
     def get_wc_hysteresis(self) -> float:
         """Get the hysteresis dead band for flow temperature changes in °C (0.5-3.0, default 1.0)."""
         return self._get_float_option("wc_hysteresis", 1.0, 0.5, 3.0)
-
-    # ------------------------------------------------------------------
-    # API Write Optimization
-    # ------------------------------------------------------------------
 
     def get_smart_actions_debounce_seconds(self) -> int:
         """Get Smart Actions debounce window in seconds (0-10, default 3; 0 = disabled)."""
@@ -450,7 +429,7 @@ class ConfigurationManager:
         return self._get_option("homekit_enabled", False)  # type: ignore[no-any-return]
 
     def get_homekit_cloud_sync_minutes(self) -> int:
-        """Get how often to check Tado's servers for cloud-only data when HomeKit is connected (minutes)."""
+        """Get the HomeKit cloud sync interval in minutes."""
         from .const import (
             DEFAULT_HOMEKIT_CLOUD_SYNC_MINUTES,
             MAX_HOMEKIT_CLOUD_SYNC_MINUTES,

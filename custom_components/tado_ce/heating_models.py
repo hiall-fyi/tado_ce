@@ -9,9 +9,10 @@ from typing import Any
 from .helpers import parse_iso_datetime
 from .models import HeatingCycleReading
 
-__all__ = ["MIN_CYCLE_DURATION", "HeatingCycle", "HeatingCycleConfig", "HeatingCycleReading"]
+__all__ = ["MIN_CYCLE_DURATION", "MIN_PREHEAT_RISE", "HeatingCycle", "HeatingCycleConfig", "HeatingCycleReading"]
 
 MIN_CYCLE_DURATION = timedelta(minutes=3)  # shorter than this cannot be a real heating cycle
+MIN_PREHEAT_RISE = 0.5  # a smaller rise is a top-up whose minutes per degree says nothing about how fast the room heats
 
 
 @dataclass

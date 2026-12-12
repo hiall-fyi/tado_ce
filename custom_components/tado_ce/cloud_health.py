@@ -1,4 +1,4 @@
-"""CloudHealth: one pure value for "is the cloud down", written through a single mutator."""
+"""The cloud health value, a single answer to whether the cloud is down, written through one mutator."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ BLOCKED_ISSUE_MINUTES: Final = 60
 
 
 class CloudHealthState(StrEnum):
-    """Displayed cloud state, highest precedence first after OK."""
+    """The single cloud condition shown to the user."""
 
     OK = "ok"
     BACKOFF = "backoff"
@@ -91,7 +91,6 @@ def reset_blocked_record(home_id: str | None) -> None:
 
 
 def _backoff_seconds(retry_after: object) -> float:
-    """Return a finite window length in [floor, cap]; garbage input counts as 0."""
     if isinstance(retry_after, bool) or not isinstance(retry_after, int | float):
         value = 0.0
     else:
@@ -167,7 +166,6 @@ class CloudHealth:
             return CloudHealthState.AUTH_FAILED
         if self._blocked_since is not None:
             return CloudHealthState.BLOCKED
-        # BACKOFF stays displayed after `until` passes until a REST success
         if self._backoff_until is not None:
             return CloudHealthState.BACKOFF
         if self._unreachable_since is not None:
@@ -244,7 +242,6 @@ class CloudHealth:
         return change
 
     def _count_blocked(self, event: CloudEvent) -> bool:
-        """Count a BLOCKED attempt (reset on REST success) and return whether the issue is due."""
         if event is CloudEvent.REST_SUCCESS:
             reset_blocked_record(self._home_id)
             return False
@@ -297,7 +294,6 @@ class CloudHealth:
             self._auth_failed_since = self._auth_failed_since or now
 
     def _escalated_seconds(self, header_seconds: float, reset_cap_seconds: float | None, now: datetime) -> tuple[float, bool]:
-        """Double the longer of the header window and the last window, capped at the reset plus slack; True when the window reaches the predicted reset."""
         seconds = min(max(header_seconds, self._last_window_seconds) * 2, BACKOFF_CAP_SECONDS)
         clipped = False
         # WHY: the slack covers the reset itself answering one more 429; a bad cap means no reset cap

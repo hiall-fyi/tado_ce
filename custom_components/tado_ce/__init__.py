@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import functools
+import glob
 import logging
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -18,11 +20,11 @@ from .const import (
     EVENT_READY,
 )
 from .coordinator import TadoDataUpdateCoordinator
-from .data_loader import DataLoader
+from .data_loader import DataLoader, async_remove_home_stores
 from .device_manager import _hub_identifier, clear_cached_hub_device_id
 from .entry_lifecycle import async_teardown_entry, new_homekit_holder, new_setup_handles
 from .exceptions import TadoBlockedError
-from .helpers import get_entity_zone_identity, get_entity_zone_ids, mask_home_id
+from .helpers import get_entity_zone_identity, mask_home_id
 from .log_scrub import install_log_scrub
 from .migration import (
     async_migrate_entry as async_migrate_entry,
@@ -69,7 +71,6 @@ async def _async_init_data_layer(
     config_manager: ConfigurationManager,
     home_id: str | None,
 ) -> tuple[DataLoader, ZoneConfigManager, str, int, dict[str, Any]]:
-    """Build the DataLoader, ZoneConfigManager, and per-entry components in one shot."""
     data_loader = DataLoader(home_id or "default", hass=hass)
     await data_loader.async_load_all_to_cache()
 
@@ -115,7 +116,6 @@ async def _async_init_optional_components(
     home_id: str | None,
     handles: SimpleNamespace | None = None,
 ) -> dict[str, Any]:
-    """Initialise the four optional feature managers (Smart Comfort / heating cycle / preheat / state restore)."""
     from .setup_entry_helpers import (
         async_init_adaptive_preheat,
         async_init_heating_cycle,
@@ -155,7 +155,6 @@ async def _async_wire_and_start_coordinator(
     home_id: str | None,
     components: dict[str, Any] | None = None,
 ) -> None:
-    """Connect back-refs, load persisted caches, run first poll, then log a setup summary."""
     if optional["adaptive_preheat_manager"] is not None:
         optional["adaptive_preheat_manager"].set_coordinator(coordinator)
     if optional["state_restore_manager"] is not None:
@@ -173,8 +172,6 @@ async def _async_wire_and_start_coordinator(
 
     await async_load_insight_history(coordinator)
 
-    # Outdoor temp history is eager-loaded so Weather
-    # Compensation has a usable trace from the first poll.
     loaded_history = await coordinator.data_loader.async_load_outdoor_temp_history()
     coordinator._outdoor_temp_history = loaded_history
     _LOGGER.debug(
@@ -182,8 +179,6 @@ async def _async_wire_and_start_coordinator(
         len(loaded_history),
     )
 
-    # Anomaly timers + humidity history are eager-loaded so the
-    # Home Insights duration counters survive HA restarts.
     await coordinator.async_load_insight_runtime_state()
     await coordinator.async_load_zone_identity()
     await coordinator.async_load_zone_type_baseline()
@@ -199,11 +194,8 @@ async def _async_wire_and_start_coordinator(
 
     await coordinator.async_config_entry_first_refresh()
 
-    # Initialize Smart Valve Controllers for eligible zones
     await coordinator.async_init_valve_controllers()
 
-    # User-facing summary line, once-per-startup so users know
-    # at a glance what's enabled and how often Tado CE polls.
     zones_info = coordinator.data.get("zones_info") or []
     zone_count = len(zones_info)
     hk_status = "connected" if (coordinator.homekit_provider and coordinator.homekit_provider.is_connected) else "off"
@@ -215,7 +207,6 @@ async def _async_wire_and_start_coordinator(
         zone_count, hk_status, weather_status, interval,
     )
 
-    # Deferred HomeKit mapping rebuild (if empty mapping at setup time)
     if components is not None:
         deferred_rebuild = components.get("_deferred_homekit_rebuild")
         if deferred_rebuild is not None:
@@ -250,7 +241,6 @@ async def _async_finalize_entry(
     coordinator: TadoDataUpdateCoordinator,
     config_manager: ConfigurationManager,
 ) -> None:
-    """Forward platforms, ensure services exist, and wire the options-update listener."""
     platforms_to_load = list(BASE_PLATFORMS)
     if CALENDAR_PLATFORM and config_manager.get_schedule_calendar_enabled():
         platforms_to_load.append(CALENDAR_PLATFORM)
@@ -259,7 +249,6 @@ async def _async_finalize_entry(
             "will be loaded",
         )
 
-    coordinator.entity_zone_ids = get_entity_zone_ids(coordinator.data)
     coordinator.entity_zone_identity = get_entity_zone_identity(coordinator.data)
     await hass.config_entries.async_forward_entry_setups(entry, platforms_to_load)
     coordinator.loaded_platforms = frozenset(platforms_to_load)
@@ -277,7 +266,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: TadoConfigEntry) -> bool
         mask_home_id(entry.data.get("home_id")),
     )
 
-    # Check for duplicate entries and remove old ones
     from .migration import async_deduplicate_entries
 
     should_continue = await async_deduplicate_entries(hass, entry)
@@ -426,7 +414,6 @@ def _async_schedule_ready_event(
     coordinator: TadoDataUpdateCoordinator,
     entry: ConfigEntry,
 ) -> None:
-    """Fire `tado_ce_ready` once HA itself is running so boot-time automation triggers can catch it."""
     from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
     from homeassistant.core import CoreState, callback
 
@@ -463,7 +450,6 @@ def _async_schedule_ready_event(
         entry.async_on_unload(_release)
 
 
-# Tracks options per entry to distinguish real options changes from data-only mutations
 _last_options_snapshot: dict[str, dict[str, Any]] = {}
 
 
@@ -473,14 +459,7 @@ _RUNTIME_ONLY_KEYS: frozenset[str] = frozenset({"quota_reserve_enabled"})
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry only when options actually changed.
-
-    HA fires the update listener for any ConfigEntry mutation
-    (token rotation included), so we compare against the
-    snapshot taken at setup. Runtime-only keys
-    (`quota_reserve_enabled`) are read live by ConfigManager
-    and don't justify the expensive full reload.
-    """
+    """Reload the entry only when options changed, since HA also fires the update listener for token rotation."""
     prev_options = _last_options_snapshot.get(entry.entry_id)
     current_options = dict(entry.options)
 
@@ -558,14 +537,46 @@ async def async_unload_entry(hass: HomeAssistant, entry: TadoConfigEntry) -> boo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Clean up Repair issues when the config entry is removed."""
+    """Dismiss the Repair issues, stop a live entry and delete every store and old 4.x file of the home when its last config entry is removed."""
     from .repair_helpers import async_dismiss_home_issues
-    from .write_timing import async_remove_saved_counts
 
     home_id = entry.data.get("home_id")
+    home = str(home_id or "default")
+    others = [other for other in hass.config_entries.async_entries(DOMAIN) if other.entry_id != entry.entry_id]
+    if any(str(other.data.get("home_id") or "default") == home for other in others):
+        _LOGGER.debug("Remove: entry %s shares its home with another entry, keeping the stores and repairs", entry.entry_id)
+        return
     async_dismiss_home_issues(hass, home_id)
-    # Last, so a failed delete cannot skip the dismissals above.
-    await async_remove_saved_counts(hass, home_id)
+    runtime = getattr(entry, "runtime_data", None)
+    handles = getattr(runtime, "setup_handles", None)
+    if handles is not None:
+        await async_teardown_entry(handles)
+    live_loader = getattr(runtime, "data_loader", None)
+    if isinstance(live_loader, DataLoader):
+        await live_loader.async_remove_all_stores()
+
+    await async_remove_home_files(hass, home, others_exist=bool(others))
+
+
+async def async_remove_home_files(hass: HomeAssistant, home: str, *, others_exist: bool) -> None:
+    """Delete every store of one home and its old 4.x files, the shared ones too when no other entry is left."""
+
+    def _delete_migrated() -> None:
+        folder = Path(hass.config.path(".storage", "tado_ce"))
+        paths = list(folder.glob(f"*_{glob.escape(home)}.json.migrated"))
+        if not others_exist:
+            paths += [folder / f"{name}.json.migrated" for name in ("overlay_mode", "timer_duration")]
+        for path in paths:
+            try:
+                path.unlink(missing_ok=True)
+                _LOGGER.debug("Remove: deleted the old file %s", path.name)
+            except OSError as err:
+                _LOGGER.warning("Remove: could not delete the old file %s (%s)", path.name, type(err).__name__)
+
+    try:
+        await async_remove_home_stores(hass, home)
+    finally:
+        await hass.async_add_executor_job(_delete_migrated)
 
 
 async def async_remove_config_entry_device(
@@ -573,20 +584,13 @@ async def async_remove_config_entry_device(
     config_entry: TadoConfigEntry,
     device_entry: dr.DeviceEntry,
 ) -> bool:
-    """Allow HA to remove a device only when it doesn't correspond to a live zone or hub.
-
-    Returns False for the hub device (always pinned) and for
-    zone devices whose zone_id still appears in the cloud
-    response; True for stale zones, schedule devices, and
-    bridges so the user can prune them from the registry.
-    """
+    """Allow removing a device only when it is neither the hub nor a zone still in the cloud response."""
     coordinator: TadoDataUpdateCoordinator | None = getattr(config_entry, "runtime_data", None)
     if coordinator is None:
         return False
 
     home_id = str(coordinator.home_id)
 
-    # Hub device: never removable while entry exists
     hub_identifier = _hub_identifier(home_id)
     if (DOMAIN, hub_identifier) in device_entry.identifiers:
         return False
@@ -602,7 +606,6 @@ async def async_remove_config_entry_device(
         prefix = f"tado_ce_{home_id}_zone_"
         if value.startswith(prefix):
             zone_id = value[len(prefix) :]
-            return zone_id not in active_zone_ids  # True = stale zone, safe to remove
+            return zone_id not in active_zone_ids
 
-    # Schedule device, bridge devices, or any other: allow removal
     return True

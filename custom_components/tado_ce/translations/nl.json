@@ -5,7 +5,7 @@
         "name": "Geofencing",
         "state_attributes": {
           "tado_mode": {
-            "name": "Tado_modus"
+            "name": "Tado-modus"
           },
           "presence_locked": {
             "name": "Aanwezigheid vergrendeld"
@@ -23,6 +23,14 @@
           },
           "expiry_time": {
             "name": "Verlooptijd"
+          }
+        }
+      },
+      "early_start_active": {
+        "name": "Early Start actief",
+        "state_attributes": {
+          "end": {
+            "name": "Einde"
           }
         }
       },
@@ -59,10 +67,10 @@
         "name": "Verbinding",
         "state_attributes": {
           "device_serial": {
-            "name": "Apparaat Serienummer"
+            "name": "Apparaat serienummer"
           },
           "device_type": {
-            "name": "Apparaat Type"
+            "name": "Apparaat type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -82,10 +90,10 @@
         "name": "Verbinding{device_suffix}",
         "state_attributes": {
           "device_serial": {
-            "name": "Apparaat Serienummer"
+            "name": "Apparaat serienummer"
           },
           "device_type": {
-            "name": "Apparaat Type"
+            "name": "Apparaat type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -102,7 +110,7 @@
         }
       },
       "power": {
-        "name": "Vermogen"
+        "name": "Aan/uit"
       },
       "homekit_connected": {
         "name": "HomeKit",
@@ -131,6 +139,9 @@
       },
       "refresh_schedule": {
         "name": "Schema verversen"
+      },
+      "resume_schedule": {
+        "name": "Schema hervatten"
       },
       "boost": {
         "name": "Boost"
@@ -273,10 +284,10 @@
         "name": "Batterij",
         "state_attributes": {
           "device_serial": {
-            "name": "Apparaat Serienummer"
+            "name": "Apparaat serienummer"
           },
           "device_type": {
-            "name": "Apparaat Type"
+            "name": "Apparaat type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -285,7 +296,7 @@
             "name": "Verbindingsstatus"
           },
           "connection_timestamp": {
-            "name": "Verbinding Tijdstempel"
+            "name": "Verbinding tijdstempel"
           },
           "recommendation": {
             "name": "Aanbeveling"
@@ -296,10 +307,10 @@
         "name": "Batterij{device_suffix}",
         "state_attributes": {
           "device_serial": {
-            "name": "Apparaat Serienummer"
+            "name": "Apparaat serienummer"
           },
           "device_type": {
-            "name": "Apparaat Type"
+            "name": "Apparaat type"
           },
           "firmware_version": {
             "name": "Firmwareversie"
@@ -308,7 +319,7 @@
             "name": "Verbindingsstatus"
           },
           "connection_timestamp": {
-            "name": "Verbinding Tijdstempel"
+            "name": "Verbinding tijdstempel"
           },
           "recommendation": {
             "name": "Aanbeveling"
@@ -1133,7 +1144,7 @@
             "name": "Serienummer"
           },
           "device_type": {
-            "name": "Apparaat Type"
+            "name": "Apparaat type"
           },
           "zone": {
             "name": "Zone"
@@ -1199,10 +1210,6 @@
       "name": "Klimaattemperatuur-offset instellen",
       "description": "Stel de temperatuuroffset (kalibratie) in voor een Tado-klimaatapparaat. Compatibel met de ingebouwde Tado-integratie.",
       "fields": {
-        "entity_id": {
-          "name": "Entiteit",
-          "description": "De klimaatentiteit waarvoor de offset moet worden ingesteld."
-        },
         "offset": {
           "name": "Offset",
           "description": "Temperatuuroffset in graden Celsius (-9,9 tot +10)."
@@ -1228,7 +1235,7 @@
       "description": "Laat de LED van een Tado-apparaat knipperen om het te identificeren.",
       "fields": {
         "device_serial": {
-          "name": "Apparaat Serienummer",
+          "name": "Apparaat serienummer",
           "description": "Het korte serienummer van het apparaat (bijvoorbeeld VA1234567890)."
         }
       }
@@ -1237,10 +1244,6 @@
       "name": "Klimaatafwezigheidsconfiguratie instellen",
       "description": "Configureer welke temperatuur wordt gebruikt als niemand thuis is.",
       "fields": {
-        "entity_id": {
-          "name": "Entiteit",
-          "description": "De klimaatentiteit waarvoor de afwezigheidsinstellingen worden geconfigureerd."
-        },
         "mode": {
           "name": "Modus",
           "description": "Afwezigheidsmodus: 'auto' voor de slimme aanpassing van Tado, 'manual' voor een vaste temperatuur, 'off' om de verwarming uit te schakelen."
@@ -1257,13 +1260,7 @@
     },
     "get_climate_temperature_offset": {
       "name": "Klimaattemperatuuroffset opvragen",
-      "description": "Haal de huidige temperatuuroffset (kalibratie) op voor een Tado-klimaatapparaat. Geeft de offsetwaarde terug voor gebruik in automatiseringen.",
-      "fields": {
-        "entity_id": {
-          "name": "Entiteit",
-          "description": "De klimaatentiteit waarvan de offset moet worden opgehaald."
-        }
-      }
+      "description": "Haal de huidige temperatuuroffset (kalibratie) op voor een Tado-klimaatapparaat. Geeft de offsetwaarde terug voor gebruik in automatiseringen."
     },
     "activate_climate_open_window": {
       "name": "Open raam klimaat activeren (Auto-Assist)",
@@ -1306,11 +1303,11 @@
       }
     },
     "refresh": {
-      "name": "Vernieuwen",
-      "description": "Haal nu één type gegevens op uit Tado, zonder rekening te houden met het minimale vernieuwingsinterval. Kies het type in het veld ‘Te vernieuwen gegevens’. Voor gebruikers die hun eigen vernieuwingsfrequentie bepalen via een automatisering: de automatische polling-ondergrens beschermt uw API-quotum de rest van de tijd nog steeds.",
+      "name": "Verversen",
+      "description": "Haal nu één type gegevens op uit Tado, zonder rekening te houden met het minimale verversingsinterval. Kies het type in het veld ‘Te verversen gegevens’. Voor gebruikers die hun eigen verversingsfrequentie bepalen via een automatisering: de automatische polling-ondergrens beschermt uw API-quotum de rest van de tijd nog steeds.",
       "fields": {
         "data": {
-          "name": "Te vernieuwen gegevens",
+          "name": "Te verversen gegevens",
           "description": "Welke gegevens nu moeten worden opgehaald: aanwezigheid van mobiele apparaten, aanwezigheid thuis (thuis/afwezig) of zonestatus (temperatuur, streefwaarde, modus). De aanwezigheid van mobiele apparaten en de aanwezigheid thuis worden genegeerd als die functie is uitgeschakeld."
         }
       }
@@ -1323,10 +1320,6 @@
       "name": "Actieve klimaatschema-indeling instellen",
       "description": "Kies welke schema-indeling (1 dag, 3 dagen of 7 dagen) een verwarmings- of airconditioningzone volgt. Het schema van de zone wordt daarna opnieuw uit Tado geladen als het al was geladen.",
       "fields": {
-        "entity_id": {
-          "name": "Entiteit",
-          "description": "De klimaatentiteiten waarvan de schema-indeling moet worden gewijzigd."
-        },
         "timetable": {
           "name": "Schema-indeling",
           "description": "De schema-indeling die actief moet worden."
@@ -1340,6 +1333,24 @@
     "resume_water_heater_schedule": {
       "name": "Warmwaterschema hervatten",
       "description": "Verwijder elke handmatige overschrijving van de warmwaterzone en keer terug naar het automatische schema."
+    },
+    "get_climate_schedule": {
+      "name": "Klimaatschema ophalen",
+      "description": "Geeft het schema van een verwarmingszone terug zoals Tado CE het heeft opgeslagen. Het antwoord bevat de schema-indeling, de blokken van elk dagtype en de dagen die niet geladen konden worden. Hierbij wordt Tado niet aangeroepen, dus druk eerst op Schema verversen als het schema in de Tado-app is gewijzigd."
+    },
+    "set_climate_schedule_blocks": {
+      "name": "Klimaatschemablokken instellen",
+      "description": "Vervangt de blokken van één dagtype in de actieve schema-indeling van een verwarmingszone. De blokken moeten de hele dag beslaan, om 00:00 beginnen en om 00:00 eindigen, met tijden op een raster van 15 minuten. Een temperatuur is een getal in stappen van 0,5 tussen het minimum en het maximum van de zone, of off. Daarna wordt het schema opnieuw uit Tado geladen en als antwoord teruggegeven. Alleen voor verwarmingszones.",
+      "fields": {
+        "day_type": {
+          "name": "Dagtype",
+          "description": "Het dagtype dat vervangen wordt. Het moet bij de actieve schema-indeling van de zone horen, dat is maandag tot en met zondag bij een indeling van 1 dag, maandag tot en met vrijdag, zaterdag of zondag bij een indeling van 3 dagen, of één weekdag bij een indeling van 7 dagen."
+        },
+        "blocks": {
+          "name": "Blokken",
+          "description": "De blokken van de dag in volgorde. Elk blok heeft een begin en een einde als HH:MM, een temperatuur in graden of de tekst off, en eventueel geolocation_override met true of false."
+        }
+      }
     },
     "restore_climate_previous_state": {
       "name": "Vorige klimaatstatus herstellen",
@@ -1433,6 +1444,19 @@
         "exponential": "Gebogen"
       }
     },
+    "schedule_day_type": {
+      "options": {
+        "monday_to_sunday": "Maandag tot en met zondag",
+        "monday_to_friday": "Maandag tot en met vrijdag",
+        "saturday": "Zaterdag",
+        "sunday": "Zondag",
+        "monday": "Maandag",
+        "tuesday": "Dinsdag",
+        "wednesday": "Woensdag",
+        "thursday": "Donderdag",
+        "friday": "Vrijdag"
+      }
+    },
     "active_timetable": {
       "options": {
         "one_day": "1 dag",
@@ -1472,26 +1496,23 @@
     "water_heater_not_found": {
       "message": "Warmwaterentiteit niet gevonden: {entity_id}"
     },
+    "water_heater_unavailable": {
+      "message": "Warmwaterentiteit {entity_id} is op dit moment niet beschikbaar, dus de timer is niet ingesteld."
+    },
     "timer_set_failed": {
       "message": "Timer van {duration} min instellen voor {zone_name} mislukt: {error}"
     },
     "offset_write_failed": {
-      "message": "De temperatuuroffset voor {entity_id} kon niet worden ingesteld: geen van de {device_count} apparaten heeft de schrijfbewerking geaccepteerd. Controleer of de apparaten online zijn en probeer het opnieuw."
+      "message": "De temperatuuroffset voor {entity_id} kon niet worden ingesteld: niet alle {device_count} apparaten hebben de schrijfbewerking geaccepteerd, dus de offset is ongewijzigd in Tado CE. Controleer of de apparaten online zijn en probeer het opnieuw."
     },
     "timer_set_all_zones_failed": {
       "message": "De timer kon niet worden ingesteld. Reden: {reasons}"
-    },
-    "state_restore_failed": {
-      "message": "Het herstellen van de status voor {entity_id} is mislukt. De cloud heeft de aanroep afgewezen. De vastgelegde status is bewaard, zodat u het opnieuw kunt proberen."
-    },
-    "resume_schedule_failed": {
-      "message": "Schema hervatten is mislukt voor {entity_id}. De cloud heeft de aanroep afgewezen. Probeer het nog eens."
     },
     "turn_off_all_no_climate_zones": {
       "message": "Er zijn geen verwarmings- of airco-zones gevonden in deze Tado-woning, dus er valt niets uit te schakelen."
     },
     "turn_off_all_zones_failed": {
-      "message": "Het is niet gelukt om een zone uit te schakelen. De cloud van Tado heeft alle verzoeken in deze cyclus afgewezen. Redenen: {reasons}. Controleer het API-quotum van de integratie of probeer het opnieuw."
+      "message": "Het is niet gelukt om een zone uit te schakelen. De cloud van Tado heeft alle verzoeken in deze cyclus afgewezen of niet beantwoord. Redenen: {reasons}. Controleer het API-quotum van de integratie of probeer het opnieuw."
     },
     "auth_required": {
       "message": "Tado-verificatie vereist. Voer de verificatie van de integratie opnieuw uit."
@@ -1532,11 +1553,62 @@
     "cloud_blocked": {
       "message": "Tado blokkeert momenteel verzoeken vanaf deze verbinding. Wacht een paar minuten en probeer het opnieuw; u hoeft niet opnieuw in te loggen."
     },
-    "no_matching_zones": {
-      "message": "Geen enkele Tado CE-zone komt overeen met het doel van deze service ({domains}). Kies ten minste één Tado CE-zone."
+    "schedule_not_cached": {
+      "message": "Tado CE heeft geen schema opgeslagen voor {entity_id}. Druk op Schema verversen en probeer het opnieuw."
     },
-    "zone_not_available": {
-      "message": "{entity_id} is momenteel niet beschikbaar als Tado CE-zone. Het is mogelijk dat deze is uitgeschakeld of nog aan het laden is."
+    "schedule_write_heating_only": {
+      "message": "Klimaatschemablokken instellen werkt alleen voor verwarmingszones, en {entity_id} is er geen."
+    },
+    "set_schedule_blocks_failed": {
+      "message": "Klimaatschemablokken instellen is mislukt voor {entity_id}. Het schema is ongewijzigd. Probeer het opnieuw."
+    },
+    "cloud_write_unknown_reading": {
+      "message": "Tado heeft niet op tijd gereageerd, dus het is onbekend of de meterstand is opgeslagen. Controleer de meterstand in de Tado-app voordat u hem opnieuw verstuurt."
+    },
+    "cloud_write_unknown": {
+      "message": "Tado heeft niet op tijd gereageerd, dus Tado CE kan niet zeggen of de wijziging is opgeslagen. Controleer de waarde in de Tado-app voordat u het opnieuw probeert."
+    },
+    "schedule_day_type_not_in_timetable": {
+      "message": "De actieve schema-indeling van {entity_id} is {timetable} en heeft de dagtypen {day_types}. {day_type} hoort daar niet bij."
+    },
+    "schedule_blocks_empty": {
+      "message": "Geef minstens één blok op voor {entity_id}."
+    },
+    "schedule_block_unknown_key": {
+      "message": "Blok {block} voor {entity_id} bevat een niet toegestane sleutel, {key}. Gebruik alleen start, end, temperature en geolocation_override."
+    },
+    "schedule_block_field_missing": {
+      "message": "Blok {block} voor {entity_id} heeft geen {field}."
+    },
+    "schedule_time_invalid": {
+      "message": "Blok {block} voor {entity_id} heeft {value} als {field}. Gebruik de vorm HH:MM, bijvoorbeeld 07:30."
+    },
+    "schedule_time_off_grid": {
+      "message": "Blok {block} voor {entity_id} heeft {value} als {field}. Tijden moeten op een raster van 15 minuten liggen, dus op minuut 00, 15, 30 of 45."
+    },
+    "schedule_first_block_start": {
+      "message": "Het eerste blok voor {entity_id} begint om {value}. Het moet om 00:00 beginnen."
+    },
+    "schedule_last_block_end": {
+      "message": "Het laatste blok voor {entity_id} eindigt om {value}. Het moet om 00:00 eindigen."
+    },
+    "schedule_block_end_not_after_start": {
+      "message": "Blok {block} voor {entity_id} loopt van {start} tot {end}. Een blok moet na zijn begin eindigen, en alleen het laatste blok mag om 00:00 eindigen."
+    },
+    "schedule_blocks_not_contiguous": {
+      "message": "Blok {block} voor {entity_id} begint om {start}, en dat is niet waar het vorige blok eindigt. De blokken moeten zonder opening en zonder overlap op elkaar volgen."
+    },
+    "schedule_temperature_invalid": {
+      "message": "Blok {block} voor {entity_id} heeft {value} als temperatuur. Gebruik een getal of de tekst off."
+    },
+    "schedule_temperature_step": {
+      "message": "Blok {block} voor {entity_id} heeft {value} als temperatuur. Gebruik stappen van 0,5 graad."
+    },
+    "schedule_temperature_out_of_range": {
+      "message": "Blok {block} voor {entity_id} heeft {value} als temperatuur. De zone accepteert {minimum} tot {maximum} graden."
+    },
+    "schedule_geolocation_invalid": {
+      "message": "Blok {block} voor {entity_id} heeft een geolocation_override die niet true of false is."
     },
     "set_active_timetable_failed": {
       "message": "'Actieve klimaatschema-indeling instellen' is mislukt voor {entity_id}. De cloud heeft de nieuwe indeling niet bevestigd, dus de zone behoudt de huidige. Probeer het opnieuw."
@@ -1551,7 +1623,7 @@
       "message": "Er is geen Tado-apparaat dat een temperatuurafwijking rapporteert voor {entity_id}."
     },
     "feature_not_enabled": {
-      "message": "Er valt niets te vernieuwen: de Tado CE-instelling achter ‘{feature}’ is uitgeschakeld."
+      "message": "Er valt niets te verversen: de Tado CE-instelling achter ‘{feature}’ is uitgeschakeld."
     },
     "temperature_out_of_range": {
       "message": "Waarde: {temperature} °C. Ruimte: {entity_id}. Toegestaan bereik: {minimum} °C tot {maximum} °C. Er is niets gewijzigd."
@@ -1624,8 +1696,11 @@
         }
       },
       "authorize": {
-        "title": "Tado machtigen",
-        "description": "**Stap 1:** Klik op de onderstaande link om de Tado-login te openen:\n\n**[Klik hier om te autoriseren]({url})**\n\n**Stap 2:** Log in op uw Tado-account en autoriseer de verbinding.\n\n**Stap 3:** Nadat u \"Succesvol verbonden\" op de website van Tado hebt gezien, klikt u hieronder op Verzenden."
+        "title": "Tado machtigen"
+      },
+      "authorize_failed": {
+        "title": "Tado-aanmelding niet voltooid",
+        "description": "Tado heeft de aanmelding niet bevestigd. Klik op Verzenden om het opnieuw te proberen."
       },
       "select_home": {
         "title": "Woning selecteren",
@@ -1642,16 +1717,14 @@
         "description": "Uw Tado-authenticatie is verlopen. Klik op Verzenden om de herauthenticatie te starten."
       },
       "reauth_authorize": {
-        "title": "Tado machtigen",
-        "description": "**Stap 1:** Klik op de onderstaande link om de Tado-login te openen:\n\n**[Klik hier om te autoriseren]({url})**\n\n**Stap 2:** Log in op uw Tado-account en autoriseer de verbinding.\n\n**Stap 3:** Nadat u \"Succesvol verbonden\" op de website van Tado hebt gezien, klikt u hieronder op Verzenden."
+        "title": "Tado machtigen"
       },
       "reconfigure": {
         "title": "Tado CE opnieuw authenticeren",
         "description": "Klik op Verzenden om de herauthenticatie te starten. Hiermee worden uw Tado-gegevens vernieuwd zonder de integratie te verwijderen."
       },
       "reconfigure_authorize": {
-        "title": "Tado machtigen",
-        "description": "**Stap 1:** Klik op de onderstaande link om de Tado-login te openen:\n\n**[Klik hier om te autoriseren]({url})**\n\n**Stap 2:** Log in op uw Tado-account en autoriseer de verbinding.\n\n**Stap 3:** Nadat u \"Succesvol verbonden\" op de website van Tado hebt gezien, klikt u hieronder op Verzenden."
+        "title": "Tado machtigen"
       },
       "reconfigure_select_home": {
         "title": "Woning selecteren",
@@ -1660,6 +1733,9 @@
           "home": "Woning"
         }
       }
+    },
+    "progress": {
+      "wait_for_tado": "**[Klik hier om u aan te melden bij Tado]({url})**\n\nLog in op uw Tado-account en keur de verbinding goed. Deze pagina gaat vanzelf verder zodra Tado het bevestigt, dus u hoeft hier niets in te drukken."
     },
     "abort": {
       "already_configured": "Deze Tado-woning is al ingesteld in Tado CE.",
@@ -1672,7 +1748,6 @@
     "error": {
       "cannot_connect": "Verbinding met Tado mislukt. Controleer uw internetverbinding.",
       "invalid_token": "Ongeldig of verlopen vernieuwingstoken. Controleer het token en probeer het opnieuw.",
-      "auth_pending": "Autorisatie nog niet voltooid. Autoriseer eerst op de website van Tado en klik dan opnieuw op Verzenden.",
       "authorization_failed": "Autorisatie mislukt. Probeer het opnieuw vanaf het begin.",
       "rate_limited": "De servers van Tado beperken momenteel het aantal verzoeken. Wacht een paar minuten en probeer het dan opnieuw."
     }
@@ -1729,6 +1804,7 @@
               "external_temp_sensor": "Externe temperatuursensor",
               "use_external_humidity": "De luchtvochtigheidssensor van Tado overschrijven",
               "external_humidity_sensor": "Externe luchtvochtigheidssensor",
+              "zone_sensors_follow_external": "Externe waarden tonen in zonesensoren",
               "svc_mode": "Smart Valve Control-modus",
               "svc_offset_min_change": "Minimale wijziging Offset Sync"
             },
@@ -1737,6 +1813,7 @@
               "external_temp_sensor": "De sensor die wordt gebruikt in plaats van de ingebouwde temperatuurmeting van Tado. Schakel de schakelaar hierboven in om hem te gebruiken.",
               "use_external_humidity": "Schakel in om uw eigen luchtvochtigheidssensor te gebruiken in plaats van de ingebouwde sensor van Tado. Uitschakelen en opslaan verwijdert de gekozen sensor, dus u moet deze opnieuw kiezen.",
               "external_humidity_sensor": "De sensor die wordt gebruikt in plaats van de ingebouwde luchtvochtigheidsmeting van Tado. Schakel de schakelaar hierboven in om hem te gebruiken.",
+              "zone_sensors_follow_external": "Schakel in zodat de temperatuur- en luchtvochtigheidssensoren van deze zone de externe sensoren hierboven tonen, zoals de klimaatkaart doet. Hun attribuut data_source zegt dan external. Smart Valve Control, Offset Sync en de andere sensoren van deze zone blijven de eigen metingen van de thermostaat gebruiken.",
               "svc_mode": "Gebruik uw externe sensor om de nauwkeurigheid van de TRV te verbeteren. Dit verschijnt zodra voor deze zone een externe temperatuursensor is opgeslagen. Offset Sync (aanbevolen) corrigeert onopvallend de temperatuurmeting van de TRV en pauzeert buiten de daguren die in Geavanceerde instellingen zijn ingesteld. Het werkt samen met Tado, met een betere batterijduur van de TRV. Valve Target overschrijft direct het instelpunt van de TRV. Het is ingrijpender, dus gebruik het alleen als Offset Sync niet genoeg is.",
               "svc_offset_min_change": "Offset Sync schrijft alleen een nieuwe offset naar de thermostaat wanneer die ten minste zoveel zou veranderen (0,5–3,0 °C, standaard 0,5). Hogere waarden betekenen minder schrijfacties en een betere batterijduur, maar de temperatuur in de Tado-app is minder nauwkeurig. Verschijnt nadat u hebt opgeslagen met Offset Sync geselecteerd."
             }
@@ -1766,7 +1843,7 @@
               "min_temp": "Minimaal toegestane doeltemperatuur (5-25 °C)",
               "max_temp": "Maximaal toegestane doeltemperatuur (15-30 °C)",
               "surface_temp_offset": "Correctie die wordt opgeteld bij de schatting van Tado CE van de oppervlaktetemperatuur van de muur in deze zone, voor schimmelrisico (-5 tot +5 °C). Als uw muren kouder aanvoelen dan geschat, gebruikt u een negatieve waarde.",
-              "display_temp_source": "Waar de kamertemperatuur, doeltemperatuur en aan/uit-status van deze zone vandaan komen wanneer HomeKit is verbonden. Automatisch wordt HomeKit gebruikt zolang de waarde actueel is, en anders de Tado-cloud. HomeKit geeft de voorkeur aan de lokale waarde maar valt toch terug. Cloud gebruikt altijd de waarde van Tado. Een externe temperatuursensor voor deze zone heeft voorrang voor de kamertemperatuur."
+              "display_temp_source": "Waar de kamertemperatuur, doeltemperatuur en aan/uit-status van deze zone vandaan komen wanneer HomeKit is verbonden. Automatisch wordt HomeKit gebruikt zolang de waarde actueel is, en anders de Tado-cloud. HomeKit geeft de voorkeur aan de lokale waarde maar valt toch terug. Cloud gebruikt altijd de waarde van Tado. Een externe temperatuursensor voor deze zone heeft voorrang voor de kamertemperatuur op de klimaatkaart, en op de temperatuursensor van de zone wanneer „Externe waarden tonen in zonesensoren” is ingeschakeld."
             }
           }
         }
@@ -1787,12 +1864,12 @@
               "heating_circuit_enabled": "Regeling van het verwarmingscircuit"
             },
             "data_description": {
-              "home_state_sync_enabled": "Synchroniseer de totale aanwezigheid in uw woning (Thuis/Afwezig). Ongeveer 1 API-aanroep per vernieuwing. Het vernieuwingsinterval kan worden ingesteld onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
-              "weather_enabled": "Buitentemperatuur en zonnestralingsintensiteit van Tado. Ongeveer 1 API-aanroep per vernieuwing. Het vernieuwingsinterval kan worden ingesteld onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
-              "mobile_devices_enabled": "Volg de locatie van elke telefoon voor aanwezigheid per apparaat. Locaties worden ongeveer eens per uur vernieuwd (elke 4 uur met het gratis Tado-quotum). Voor snellere updates schakelt u dit in, slaat u op en schakelt u daarna Frequente mobiele synchronisatie in onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
+              "home_state_sync_enabled": "Synchroniseer de totale aanwezigheid in uw woning (Thuis/Afwezig). Ongeveer 1 API-aanroep per verversing. Het verversingsinterval kan worden ingesteld onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
+              "weather_enabled": "Buitentemperatuur en zonnestralingsintensiteit van Tado. Ongeveer 1 API-aanroep per verversing. Het verversingsinterval kan worden ingesteld onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
+              "mobile_devices_enabled": "Volg de locatie van elke telefoon voor aanwezigheid per apparaat. Locaties worden ongeveer eens per uur ververst (elke 4 uur met het gratis Tado-quotum). Voor snellere updates schakelt u dit in, slaat u op en schakelt u daarna Frequente mobiele synchronisatie in onder Geavanceerde instellingen → Polling, vertragingen en standaardwaarden.",
               "schedule_calendar_enabled": "Bekijk uw Tado-verwarmingsschema’s als agenda-items in HA",
-              "offset_enabled": "Toon de temperatuurkalibratie-offset uit de Tado-app bij klimaatentiteiten. Kost 1 API-aanroep per verwarmings- of airco-zone bij elke volledige synchronisatie (ongeveer elk uur), plus maximaal elke 30 minuten één nieuwe uitlezing van een zone.",
-              "heating_circuit_enabled": "Wijs elke verwarmingszone toe aan een ketelcircuit, of aan geen enkel circuit, zodat de kleppen ervan open blijven staan voor restwarmte zonder dat de ketel wordt gestookt. Hiervoor is een bridge met ketelcircuits nodig. Wordt vernieuwd volgens de normale synchronisatiefrequentie, niet onmiddellijk."
+              "offset_enabled": "Toon de temperatuurkalibratie-offset uit de Tado-app bij klimaatentiteiten. Kost 1 API-aanroep per verwarmingszone na de installatie of een herstart en één keer per dag na lokale middernacht, plus maximaal elke 30 minuten één nieuwe uitlezing van een zone (niet bij het abonnement met 100 aanroepen).",
+              "heating_circuit_enabled": "Wijs elke verwarmingszone toe aan een ketelcircuit, of aan geen enkel circuit, zodat de kleppen ervan open blijven staan voor restwarmte zonder dat de ketel wordt gestookt. Hiervoor is een bridge met ketelcircuits nodig. Wordt ververst volgens de normale synchronisatiefrequentie, niet onmiddellijk."
             }
           },
           "hardware_connections": {
@@ -1876,7 +1953,7 @@
               "night_start_hour": "Startuur van de nacht",
               "custom_day_interval": "Aangepast daginterval (leeg laten voor automatische instelling)",
               "custom_night_interval": "Aangepast nachtinterval (leeg laten voor automatisch)",
-              "refresh_debounce_seconds": "Vertraging bij het vernieuwen na een wijziging (seconden)",
+              "refresh_debounce_seconds": "Vertraging bij het verversen na een wijziging (seconden)",
               "api_history_retention_days": "Bewaartermijn API-geschiedenis (dagen)",
               "smart_actions_debounce_seconds": "Vertraging van de temperatuurschuifregelaar (seconden)",
               "device_sync_delay_seconds": "Vertraging bij het synchroniseren van apparaten (seconden)",
@@ -1895,9 +1972,9 @@
               "api_history_retention_days": "Hoeveel dagen API-aanroepgeschiedenis worden bewaard voor de gebruiksgrafiek (0–365, standaard 14, 0 = voor altijd)",
               "smart_actions_debounce_seconds": "Wacht bij het slepen van de temperatuurschuifregelaar zo lang voordat de eindwaarde wordt verzonden (0–10 s, standaard 3, 0 = direct verzenden)",
               "device_sync_delay_seconds": "Hoe lang er wordt gewacht tussen opeenvolgende wijzigingen die naar hetzelfde apparaat worden gestuurd (zoals kinderslot of temperatuuroffset). Verhoog dit als snelle wijzigingen niet allemaal doorkomen (0,5–5 s, standaard 1).",
-              "mobile_devices_frequent_sync": "Vernieuw de apparaatlocaties bij elke polling in plaats van alleen bij de volledige synchronisatie (ongeveer elk uur). Ongeveer 1 API-aanroep per keer.",
+              "mobile_devices_frequent_sync": "Ververs de apparaatlocaties bij elke polling in plaats van alleen bij de volledige synchronisatie (ongeveer elk uur). Ongeveer 1 API-aanroep per keer.",
               "hot_water_timer_duration": "Standaardtimer wanneer u warm water aanzet zonder een timer op te geven (1–720 min, standaard 60)",
-              "presence_min_refresh_minutes": "De kortste wachttijd tussen controles van de aanwezigheid in de woning (1–60 min, standaard 5). Controles gebeuren alleen wanneer Tado CE pollt, dus de werkelijke tussentijd kan langer zijn, en met HomeKit aan is die nooit korter dan Cloudgegevens vernieuwen. Elke controle kost 1 API-aanroep.",
+              "presence_min_refresh_minutes": "De kortste wachttijd tussen controles van de aanwezigheid in de woning (1–60 min, standaard 5). Controles gebeuren alleen wanneer Tado CE pollt, dus de werkelijke tussentijd kan langer zijn, en met HomeKit aan is die nooit korter dan Cloudgegevens verversen. Elke controle kost 1 API-aanroep.",
               "weather_min_refresh_minutes": "De kortste wachttijd tussen weergegevens-opvragingen (15–120 min, standaard 30). Het weer van Tado wordt ongeveer elk uur bijgewerkt, en opvragingen gebeuren alleen wanneer Tado CE pollt. Elke opvraging kost 1 API-aanroep.",
               "mobile_devices_min_refresh_minutes": "De kortste wachttijd tussen opvragingen van de locaties van mobiele apparaten wanneer Frequente mobiele synchronisatie aan staat (1–60 min, standaard 5). Elke opvraging kost 1 API-aanroep voor alle apparaten."
             }
@@ -1905,7 +1982,7 @@
           "homekit": {
             "name": "HomeKit",
             "data": {
-              "homekit_cloud_sync_minutes": "Cloudgegevens vernieuwen",
+              "homekit_cloud_sync_minutes": "Cloudgegevens verversen",
               "homekit_unpair": "HomeKit ontkoppelen",
               "homekit_repair": "Opnieuw koppelen (voer de installatiecode in)"
             },
@@ -1981,7 +2058,7 @@
             "data_description": {
               "use_outdoor_temp_entity": "Schakel uit om uw eigen buitensensor niet meer te gebruiken. Opslaan wist de gekozen entiteit. Het schimmelrisico valt dan terug op de kamertemperatuur en Weerscompensatie gebruikt de weergegevens van Tado als Weergegevens is ingeschakeld.",
               "outdoor_temp_entity": "Sensor die de buitentemperatuur weergeeft (bijvoorbeeld weather.home of een lokale sensor)",
-              "boiler_flow_temp_entity": "Uw eigen sensor voor de aanvoertemperatuur van de ketel (bijvoorbeeld ebusd, OpenTherm Gateway of myVaillant), gebruikt wanneer Tado geen aanvoertemperatuur meldt. Voedt de sensor Aanvoertemperatuur van de ketel en de waarschuwing voor de ketelaanvoer. Stuurt Weerscompensatie niet aan; die heeft de Internet Bridge nodig."
+              "boiler_flow_temp_entity": "Uw eigen sensor voor de aanvoertemperatuur van de ketel (bijvoorbeeld ebusd, OpenTherm Gateway of myVaillant), gebruikt wanneer Tado geen aanvoertemperatuur meldt. Voedt de sensor Aanvoertemp. van de ketel en de waarschuwing voor de ketelaanvoer. Stuurt Weerscompensatie niet aan; die heeft de Internet Bridge nodig."
             }
           }
         }

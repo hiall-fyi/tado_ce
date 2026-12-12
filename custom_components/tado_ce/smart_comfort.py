@@ -1,4 +1,4 @@
-"""Tado CE Smart Comfort: per-zone heating-rate analytics and preheat advice (3-tier load: cache → recorder → statistics)."""
+"""Per-zone heating-rate analytics and preheat advice built from temperature readings."""
 
 from __future__ import annotations
 
@@ -18,30 +18,28 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Configuration
-DEFAULT_HISTORY_DAYS = 7  # Default: keep 7 days of history
-RECORDER_HISTORY_HOURS = 24  # Load 24 hours from recorder on startup
-MIN_DATA_POINTS = 3  # Minimum points needed for rate calculation
-MIN_TIME_SPAN_MINUTES = 15  # Minimum time span for meaningful rate
-CACHE_SAVE_INTERVAL_MINUTES = 15  # Save cache every 15 minutes
+DEFAULT_HISTORY_DAYS = 7
+RECORDER_HISTORY_HOURS = 24
+MIN_DATA_POINTS = 3
+MIN_TIME_SPAN_MINUTES = 15
+CACHE_SAVE_INTERVAL_MINUTES = 15
 
-# Smart Comfort thresholds
-TEMP_EPSILON = 0.05  # °C: minimum temperature difference to consider meaningful
-DEVIATION_NORMAL_THRESHOLD = 0.3  # °C: deviation below this is "Normal"
-MIN_RATE_THRESHOLD = 0.01  # °C/h: minimum meaningful heating/cooling rate
-DEDUP_TIME_WINDOW = 300  # seconds (5 min): skip duplicate readings within this window
-SEGMENT_MAX_GAP_HOURS = 2  # hours: max gap between readings for continuous segment
-SEGMENT_MIN_TEMP_RISE = 0.05  # °C: minimum rise to count as heating
-SEGMENT_MIN_TIME_HOURS = 0.01  # hours: minimum time for rate calculation
-RATE_MIN_VALID = 0.1  # °C/h: minimum valid heating rate
-RATE_MAX_VALID = 10.0  # °C/h: maximum valid heating rate (TRV can be 5-8°C/h)
-REGRESSION_DENOMINATOR_EPSILON = 0.0001  # minimum denominator for linear regression
-MIDNIGHT_WRAPAROUND_MINUTES = 720  # 12 hours: threshold for midnight wraparound
-CONFIDENCE_HIGH_READINGS = 10  # readings needed for high confidence
-CONFIDENCE_MEDIUM_READINGS = 5  # readings needed for medium confidence
-BASELINE_CHANGE_THRESHOLD = 0.05  # °C/h: minimum change for baseline calculation
+TEMP_EPSILON = 0.05  # °C
+DEVIATION_NORMAL_THRESHOLD = 0.3  # °C
+MIN_RATE_THRESHOLD = 0.01  # °C/h
+DEDUP_TIME_WINDOW = 300  # seconds
+SEGMENT_MAX_GAP_HOURS = 2
+SEGMENT_MIN_TEMP_RISE = 0.05  # °C
+SEGMENT_MIN_TIME_HOURS = 0.01
+RATE_MIN_VALID = 0.1  # °C/h
+RATE_MAX_VALID = 10.0  # °C/h
+REGRESSION_DENOMINATOR_EPSILON = 0.0001
+MIDNIGHT_WRAPAROUND_MINUTES = 720
+CONFIDENCE_HIGH_READINGS = 10
+CONFIDENCE_MEDIUM_READINGS = 5
+BASELINE_CHANGE_THRESHOLD = 0.05  # °C/h
 
-from .schedule_helpers import _get_day_blocks
+from .schedule_helpers import _get_day_blocks, is_clock_time
 
 
 @dataclass
@@ -68,22 +66,22 @@ def _find_next_block_in_day(
     current_time_str: str,
     check_date: datetime,
 ) -> NextScheduleBlock | None:
-    """Return the first block on `check_date` that starts after `current_time_str`."""
     for block in day_blocks:
         block_start = block.get("start", "00:00")
         if block_start <= current_time_str:
             continue
 
-        setting = block.get("setting") or {}
+        setting = block.get("setting")
+        setting = setting if isinstance(setting, dict) else {}
         power = setting.get("power", "OFF")
         temp_data = setting.get("temperature")
         block_end = block.get("end", "00:00")
+        if not is_clock_time(block_end):
+            block_end = "00:00"
 
-        # Parse start time into datetime
         start_hour, start_min = map(int, block_start.split(":"))
         start_datetime = check_date.replace(hour=start_hour, minute=start_min, second=0, microsecond=0)
 
-        # Parse end time
         end_hour, end_min = map(int, block_end.split(":"))
         if block_end == "00:00":
             end_datetime = (check_date + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -91,7 +89,7 @@ def _find_next_block_in_day(
             end_datetime = check_date.replace(hour=end_hour, minute=end_min, second=0, microsecond=0)
 
         target_temp = None
-        if power == "ON" and temp_data:
+        if power == "ON" and isinstance(temp_data, dict):
             target_temp = temp_data.get("celsius")
 
         return NextScheduleBlock(
@@ -109,18 +107,13 @@ def get_next_schedule_change(
     look_ahead_days: int = 2,
     data_loader: DataLoader | None = None,
 ) -> NextScheduleBlock | None:
-    """Find the next upcoming schedule block (heating-on or target rise).
-
-    Looks at today first, then forward up to `look_ahead_days` so a
-    morning preheat advisor finds tomorrow's first block when nothing
-    remains today.
-    """
+    """Return the first schedule block that starts after `current_time`, searching today and the following days within `look_ahead_days` days in total."""
     schedule = data_loader.get_zone_schedule(zone_id) if data_loader is not None else None
 
     if current_time is None:
         current_time = dt_util.now()
 
-    if not schedule:
+    if not schedule or not isinstance(schedule, dict):
         _LOGGER.debug(
             "Smart Comfort: zone %s has no schedule loaded, cannot find next block",
             zone_id,
@@ -190,7 +183,6 @@ class PreheatAdvice:
 
 
 def _is_duplicate_reading(reading: SmartComfortReading, last: SmartComfortReading) -> bool:
-    """Return True when a reading repeats the previous one: same temperature and heating flag inside the dedup window."""
     return (
         abs(reading.temperature - last.temperature) < TEMP_EPSILON
         and reading.is_heating == last.is_heating
@@ -202,13 +194,10 @@ class ZoneHistory:
     """Rolling temperature history and rate calculation for one zone."""
 
     def __init__(self, zone_id: str, zone_name: str, history_days: int = DEFAULT_HISTORY_DAYS) -> None:
-        """Initialise the zone's history tracker."""
         self.zone_id = zone_id
         self.zone_name = zone_name
         self.readings: list[SmartComfortReading] = []
         self._history_days = history_days
-        # Baseline rates from long-term statistics (the third tier of the
-        # 3-tier load strategy: cache → recorder → statistics).
         self._baseline_heating_rate: float | None = None
         self._baseline_cooling_rate: float | None = None
 
@@ -227,12 +216,10 @@ class ZoneHistory:
         history_days = data.get("history_days", DEFAULT_HISTORY_DAYS)
         zone = cls(data["zone_id"], data["zone_name"], history_days)
 
-        # Load and deduplicate readings
         raw_readings = [SmartComfortReading.from_dict(r) for r in data.get("readings", [])]
 
         raw_readings.sort(key=lambda r: r.timestamp)
 
-        # Deduplicate: skip if same temp/heating and < 5 min apart
         deduplicated: list[Any] = []
         for reading in raw_readings:
             if deduplicated and _is_duplicate_reading(reading, deduplicated[-1]):
@@ -248,12 +235,7 @@ class ZoneHistory:
         self._prune_old_readings()
 
     def add_reading(self, reading: SmartComfortReading) -> None:
-        """Append a reading, deduplicating same-state samples within 5 minutes.
-
-        Frequent polling would otherwise bloat the cache with identical
-        rows; the dedup check keeps real transitions and time-spaced
-        snapshots.
-        """
+        """Append a reading unless it repeats the previous one inside the dedup window."""
         if self.readings and _is_duplicate_reading(reading, self.readings[-1]):
             return
 
@@ -261,25 +243,18 @@ class ZoneHistory:
         self._prune_old_readings()
 
     def _prune_old_readings(self) -> None:
-        """Drop readings older than the retention window."""
         cutoff = dt_util.utcnow() - timedelta(days=self._history_days)
         self.readings = [r for r in self.readings if r.timestamp > cutoff]
 
     def get_heating_rate(self) -> float | None:
-        """Return the zone's heating rate in °C/h, or None when uncertain.
-
-        Tries three strategies in order: rising segments from
-        is_heating=True readings, rising segments from all readings
-        (covers HA-automation setups where is_heating stays False), and
-        the long-term baseline. Picks the first that yields a rate
-        above MIN_RATE_THRESHOLD.
-        """
+        """Return the zone's heating rate in °C/h, or None when uncertain."""
         heating_readings = [r for r in self.readings if r.is_heating]
         rate = self._calculate_heating_rate_segments(heating_readings)
 
         if rate is not None and rate > MIN_RATE_THRESHOLD:
             return rate
 
+        # No reading is flagged heating when HA automations drive the zone, so look for rising segments in all readings.
         if len(heating_readings) == 0 and len(self.readings) >= MIN_DATA_POINTS:
             rate = self._calculate_heating_rate_segments(self.readings)
             if rate is not None and rate > MIN_RATE_THRESHOLD:
@@ -291,17 +266,11 @@ class ZoneHistory:
         return None
 
     def get_cooling_rate(self) -> float | None:
-        """Return the zone's cooling/heat-loss rate in °C/h, or None when uncertain.
-
-        Linear regression over is_heating=False readings, clamped to ≤ 0
-        because heat loss cannot cause a temperature rise (a positive
-        slope means sensor lag or an external heat source like sun).
-        Falls back to the long-term baseline when no real-time rate is
-        available.
-        """
+        """Return the zone's cooling rate in °C/h, never above 0, or None when uncertain."""
         cooling_readings = [r for r in self.readings if not r.is_heating]
         rate = self._calculate_rate(cooling_readings)
 
+        # A positive slope means sensor lag or an outside heat source such as sun, so heat loss is clamped to 0.
         if rate is not None and rate > 0:
             rate = 0.0
 
@@ -311,13 +280,6 @@ class ZoneHistory:
         return rate
 
     def _calculate_heating_rate_segments(self, readings: list[SmartComfortReading]) -> float | None:
-        """Return the average rate of rising-temperature segments, in °C/h.
-
-        Linear regression over all heating readings would be skewed by
-        flat post-target periods. Segmenting on actual rises avoids
-        that. Returns None if no valid segment fits the
-        RATE_MIN_VALID..RATE_MAX_VALID window.
-        """
         if len(readings) < MIN_DATA_POINTS:
             return None
 
@@ -333,6 +295,7 @@ class ZoneHistory:
         if len(deduped) < MIN_DATA_POINTS:
             return None
 
+        # Segments on actual rises, because a regression over all heating readings is skewed by flat periods after the target.
         segment_rates = []
 
         for i in range(1, len(deduped)):
@@ -342,15 +305,13 @@ class ZoneHistory:
             time_diff_hours = (curr.timestamp - prev.timestamp).total_seconds() / 3600
             temp_diff = curr.temperature - prev.temperature
 
-            # Gap > 2h breaks segment continuity, likely overnight idle
-            # or sensor outage rather than a real heating cycle.
+            # A gap over SEGMENT_MAX_GAP_HOURS is likely overnight idle or a sensor outage, not a heating cycle.
             if time_diff_hours > SEGMENT_MAX_GAP_HOURS:
                 continue
 
             if temp_diff > SEGMENT_MIN_TEMP_RISE and time_diff_hours > SEGMENT_MIN_TIME_HOURS:
                 rate = temp_diff / time_diff_hours
-                # TRV starting from cold can hit 5-8 °C/h, so the upper
-                # bound is 10. Anything beyond is sensor noise.
+                # A TRV starting from cold can reach 5-8 °C/h, so a rate above RATE_MAX_VALID is treated as sensor noise.
                 if RATE_MIN_VALID <= rate <= RATE_MAX_VALID:
                     segment_rates.append(rate)
 
@@ -361,7 +322,6 @@ class ZoneHistory:
         return round(avg_rate, 2)
 
     def _calculate_rate(self, readings: list[SmartComfortReading]) -> float | None:
-        """Return the linear-regression slope of the readings in °C/h, or None."""
         if len(readings) < MIN_DATA_POINTS:
             return None
 
@@ -369,8 +329,7 @@ class ZoneHistory:
         if time_span < MIN_TIME_SPAN_MINUTES * 60:
             return None
 
-        # Simple linear regression: x = hours since the first reading,
-        # y = temperature, slope = °C/h.
+        # Linear regression with x in hours since the first reading and y in °C, so the slope is °C/h.
         n = len(readings)
         base_time = readings[0].timestamp
 
@@ -400,12 +359,7 @@ class ZoneHistory:
         current_temp: float,
         comparison_window_minutes: int = 30,
     ) -> HistoricalComparison | None:
-        """Compare `current_temp` against the historical average at this time of day.
-
-        Looks at readings from prior days within ±comparison_window of
-        the current minute. Returns None when fewer than two historical
-        samples land in the window.
-        """
+        """Compare `current_temp` with the average of earlier days near this time of day, or None when fewer than two samples fall in the window."""
         if len(self.readings) < MIN_DATA_POINTS:
             return None
 
@@ -452,13 +406,7 @@ class ZoneHistory:
         target_time: datetime,
         current_temp: float | None = None,
     ) -> PreheatAdvice | None:
-        """Recommend a preheat start time so the room hits target by `target_time`.
-
-        Confidence is high / medium / low based on how many heating
-        readings the rate was derived from. Returns a zero-duration
-        advice when already at target. Falls back to the long-term
-        baseline rate (low confidence) when no real-time rate exists.
-        """
+        """Recommend a preheat start so the room reaches `target_temp` by `target_time`, or None when no usable heating rate exists."""
         if current_temp is None:
             if not self.readings:
                 return None
@@ -498,9 +446,7 @@ class ZoneHistory:
         hours_needed = temp_diff / heating_rate
         minutes_needed = int(hours_needed * 60)
 
-        # Cap so a low rate + cold room doesn't suggest a 6-hour
-        # preheat. Anything beyond 4 hours is impractical and likely
-        # masks a setup problem.
+        # Capped at 4 hours because a longer preheat is impractical and likely masks a setup problem.
         minutes_needed = min(minutes_needed, 240)
 
         recommended_start = target_time - timedelta(minutes=minutes_needed)
@@ -523,7 +469,6 @@ class SmartComfortManager:
         self, hass: HomeAssistant | None = None, home_id: str = "", history_days: int = DEFAULT_HISTORY_DAYS,
         data_loader: DataLoader | None = None,
     ) -> None:
-        """Initialise the manager."""
         self._zones: dict[str, ZoneHistory] = {}
         self._forget_save_pending = False
         self._enabled = False
@@ -661,7 +606,7 @@ class SmartComfortManager:
         return self._enabled
 
     def forget_zone(self, zone_id: str) -> bool:
-        """Drop a zone's history and persist that; raises OSError on a failed save so the registry retries, True when the zone was held."""
+        """Drop a zone's history and persist the removal, raising OSError when the save fails; return True when the zone was held."""
         held = self._zones.pop(zone_id, None) is not None
         if held:
             self._forget_save_pending = True
@@ -685,7 +630,7 @@ class SmartComfortManager:
         is_heating: bool,
         target_temperature: float | None = None,
     ) -> None:
-        """Record a temperature reading for one zone (called on each state update)."""
+        """Record a temperature reading for one zone."""
         if not self._enabled:
             return
 
@@ -753,7 +698,6 @@ def _process_entity_history(
     zone: ZoneHistory,
     since: datetime | None = None,
 ) -> int:
-    """Convert recorder history states into readings, returning the count added."""
     points_added = 0
     last_added: SmartComfortReading | None = None
     for state in history:
@@ -804,14 +748,7 @@ async def async_load_history_from_recorder(
     entity_to_zone_id: dict[str, str] | None = None,
     zone_since: dict[str, datetime] | None = None,
 ) -> int:
-    """Prime the manager with the last 24 h of climate history from the recorder.
-
-    Lets the integration produce sensible rates immediately after a
-    restart instead of waiting hours for fresh readings.
-    `entity_to_zone_id` is required because slugified entity names
-    don't always match Tado's numeric zone IDs.
-    `zone_since` holds each zone's current dateCreated: readings before it belong to a previous room.
-    """
+    """Prime the manager with recorder history of the climate entities and return the number of readings kept."""
     if not climate_entity_ids or not entity_to_zone_id:
         return 0
 
@@ -856,6 +793,7 @@ async def async_load_history_from_recorder(
 
             zone_name = entity_name.replace("_", " ").title()
             zone = manager.get_zone(zone_id, zone_name)
+            # Readings before the zone's dateCreated belong to a previous room.
             points_added = _process_entity_history(history, zone, (zone_since or {}).get(zone_id))
 
             zone.readings.sort(key=lambda r: r.timestamp)
@@ -878,6 +816,7 @@ async def async_load_history_from_recorder(
         _LOGGER.debug("Smart Comfort: recorder component not available, skipping history load")
         return 0
     except Exception as e:
+        # Broad on purpose: the recorder history is an optional head start, the rates rebuild from new readings.
         _LOGGER.warning(
             "Smart Comfort: could not load history from recorder (%s), "
             "rates will rebuild from new readings",
@@ -889,12 +828,7 @@ async def async_load_history_from_recorder(
 def _calculate_zone_baseline(
     sensor_stats: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
-    """Derive baseline heating/cooling rates from hourly statistics, or None.
-
-    Uses the median of significant rises and falls so a couple of
-    sensor outliers don't skew the baseline. Requires at least 24
-    hourly samples (one full day).
-    """
+    # 24 hourly samples are one full day.
     if len(sensor_stats) < 24:
         return None
 
@@ -908,6 +842,7 @@ def _calculate_zone_baseline(
     if not temp_changes:
         return None
 
+    # The median of the significant rises and falls keeps a few sensor outliers from skewing the baseline.
     heating_changes = sorted(c for c in temp_changes if c > BASELINE_CHANGE_THRESHOLD)
     cooling_changes = sorted(c for c in temp_changes if c < -BASELINE_CHANGE_THRESHOLD)
 
@@ -924,7 +859,6 @@ def _calculate_zone_baseline(
 
 
 def _stats_since(sensor_stats: list[dict[str, Any]], since: datetime | None) -> list[dict[str, Any]]:
-    """Keep the hourly points that start at or after `since`; an hour holding the cut-off is dropped."""
     if since is None:
         return sensor_stats
     kept = []
@@ -943,13 +877,7 @@ async def async_load_baseline_from_statistics(
     zone_sensor_mapping: dict[str, str],
     zone_since: dict[str, datetime] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Seed each zone's baseline rates from 7 days of long-term statistics.
-
-    Tier 3 of the 3-tier load strategy (cache → recorder → statistics).
-    The baseline only fires when a zone has no real-time rate yet, so
-    a fresh install or an unused zone still produces sensible
-    estimates from the start.
-    """
+    """Seed each zone's baseline rates from 7 days of hourly long-term statistics and return the baseline per zone."""
     if not zone_sensor_mapping:
         return {}
 
@@ -1020,6 +948,7 @@ async def async_load_baseline_from_statistics(
         )
         return {}
     except Exception as e:
+        # Broad on purpose: the baseline statistics are optional, the rates rely on real-time readings.
         _LOGGER.warning(
             "Smart Comfort: could not load baseline statistics (%s), "
             "rates will rely on real-time readings instead",

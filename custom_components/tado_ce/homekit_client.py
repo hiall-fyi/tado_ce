@@ -1,4 +1,4 @@
-"""Tado CE HomeKit client: pairing, connection lifecycle, exponential-backoff reconnect."""
+"""HomeKit client for pairing, connection lifecycle and exponential-backoff reconnect."""
 
 from __future__ import annotations
 
@@ -24,9 +24,9 @@ from aiohomekit.exceptions import (
 from aiohomekit.exceptions import (
     TimeoutError as HKTimeoutError,
 )
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .data_loader import make_store
 from .helpers import mask_home_id, mask_serial
 from .repair_helpers import (
     async_create_homekit_pairing_invalid_issue,
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
     from homeassistant.config_entries import ConfigFlowResult
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
 
     from .config_flow_options import TadoCEOptionsFlow
 
@@ -61,15 +62,7 @@ _STORE_VERSION = 1
 
 
 def _is_tado_bridge(category: Any, name: str) -> bool:
-    """Return True when a discovered HomeKit device is a tado Internet Bridge.
-
-    The pairing scan must target the tado bridge specifically. A home can have
-    other unpaired HomeKit accessories (bulbs, plugs) advertising themselves at
-    the same time; firing the tado PIN at one of those fails as a wrong-code
-    error. A tado bridge reports the bridge category and a name beginning
-    "tado", which together exclude both other-category devices and other-vendor
-    bridges.
-    """
+    """Return True for a bridge-category device named tado, so the pairing scan never fires the tado PIN at another accessory."""
     from aiohomekit.model.categories import Categories
 
     return category == Categories.BRIDGE and "tado" in (name or "").lower()
@@ -79,11 +72,7 @@ def _bridgeless_home(
     zones_info: list[dict[str, Any]],
     home_devices: list[dict[str, Any]] | None = None,
 ) -> bool:
-    """Return True only when devices are present and none is a Tado bridge.
-
-    Checks `home_devices` too: a relay-only zone (no in-zone thermostat)
-    never lists the bridge among its own devices. Fails open on missing data.
-    """
+    """Return True only when devices exist and none is a Tado bridge; home_devices is checked too because a relay-only zone never lists the bridge."""
     from .const import TADO_BRIDGE_MODELS
 
     saw_a_device = False
@@ -100,12 +89,7 @@ def _bridgeless_home(
 
 
 async def async_create_controller(hass: HomeAssistant) -> Any:
-    """Build and start an aiohomekit Controller on the shared zeroconf instance.
-
-    The aiohomekit import triggers lark grammar loading (blocking file I/O),
-    so the import runs off the event loop. The returned controller is already
-    started, its _hap browser begins warming the discovery cache immediately.
-    """
+    """Build and start an aiohomekit Controller on the shared zeroconf instance, importing it off the event loop because its grammar load blocks."""
     from homeassistant.components.zeroconf import async_get_async_instance
 
     zeroconf = await async_get_async_instance(hass)
@@ -132,23 +116,13 @@ class HomeKitClient:
         home_id: str,
         controller: Any | None = None,
     ) -> None:
-        """Initialise the client.
-
-        `controller` is an optional shared, already-started aiohomekit
-        Controller. When supplied, this client uses it and never builds or
-        stops its own, the owner (the entry) manages its lifecycle.
-        """
         self._hass = hass
         self._home_id = home_id
-        self._store: Store[dict[str, Any]] = Store(
-            hass, _STORE_VERSION, f"tado_ce/homekit_pairing_{home_id}",
-        )
-        self._controller: Any | None = controller  # aiohomekit Controller
-        # True only when this client built the controller itself and is
-        # therefore responsible for stopping it. False for an injected
-        # shared controller (the entry owns that one).
+        self._store: Store[dict[str, Any]] = make_store(hass, home_id, "homekit_pairing", _STORE_VERSION)
+        self._controller: Any | None = controller
+        # True only when this client built the controller itself, so only then does it stop it.
         self._owns_controller: bool = controller is None
-        self._pairing: Any | None = None  # aiohomekit IpPairing
+        self._pairing: Any | None = None
         self._is_connected = False
         self._reconnect_task: asyncio.Task[None] | None = None
         self._reconnect_requested = False
@@ -166,7 +140,6 @@ class HomeKitClient:
         self._last_disconnected: str | None = None
         self._reconnect_count = 0
 
-        # Reconnect callbacks (e.g. re-subscribe events, reset circuit breaker)
         self._on_reconnect_callbacks: list[Any] = []
         self._on_disconnect_callbacks: list[Callable[[], None]] = []
 
@@ -238,7 +211,6 @@ class HomeKitClient:
         return self._zone_to_aids.get(zone_id, [])
 
     async def _ensure_controller(self) -> Any:
-        """Return the aiohomekit Controller, building one off the loop only if not injected."""
         if self._controller is None:
             self._controller = await async_create_controller(self._hass)
             self._owns_controller = True
@@ -269,9 +241,7 @@ class HomeKitClient:
                 )
                 return False
 
-            # Probe with list-accessories so a connection that can't
-            # talk to the bridge fails the connect, not the first
-            # data read.
+            # Probe with list-accessories so a connection that cannot talk to the bridge fails the connect, not the first data read.
             await self._pairing.list_accessories_and_characteristics()
             # A disconnect began while the probe ran, so this connect must not mark the client connected.
             if self._closing:
@@ -280,8 +250,7 @@ class HomeKitClient:
             self._is_connected = True
             self._register_config_changed_listener()
             self._last_connected = dt_util.utcnow().isoformat()
-            # A successful probe is proof the pairing is valid again, so
-            # clear any stale "pairing invalid" issue too.
+            # A successful probe proves the pairing is valid again, so a stale "pairing invalid" issue is cleared.
             async_dismiss_homekit_pairing_invalid_issue(self._hass, self._home_id)
             _LOGGER.info(
                 "HomeKit: connected to bridge for home %s",
@@ -292,10 +261,7 @@ class HomeKitClient:
             await self._handle_homekit_pairing_invalid(err)
             return False
         except Exception:
-            # Optional local-control path: any connect failure (network,
-            # aiohomekit internals, missing zeroconf) degrades to cloud-only
-            # and lets the reconnect loop retry. Broad catch is deliberate;
-            # exc_info keeps the cause without crashing the read.
+            # Broad on purpose: local control is optional, so any connect failure degrades to cloud-only and the reconnect loop retries.
             _LOGGER.warning(
                 "HomeKit: could not connect to bridge for home %s, "
                 "check the bridge is reachable, will keep retrying in "
@@ -303,19 +269,13 @@ class HomeKitClient:
                 mask_home_id(self._home_id),
             )
             _LOGGER.debug("HomeKit: connect error details", exc_info=True)
-            # match _handle_homekit_pairing_invalid's convention: _shutdown_invalid_pairing
-            # does not set this itself.
+            # _shutdown_invalid_pairing does not clear _is_connected, so it is cleared here.
             self._is_connected = False
             await self._shutdown_invalid_pairing()
             return False
 
     async def async_has_pairing(self) -> bool:
-        """Return True when a HomeKit pairing is stored for this home.
-
-        Single source of truth for "is HomeKit paired?", reads the same
-        Store the pairing is written to, so callers never drift from the
-        real location (the bug this method exists to kill).
-        """
+        """Return True when a HomeKit pairing is stored for this home, read from the Store the pairing is written to."""
         data = await self._store.async_load()
         return bool(data) and isinstance(data, dict)
 
@@ -389,11 +349,7 @@ class HomeKitClient:
         )
 
     async def async_stop_controller(self) -> None:
-        """Stop the aiohomekit controller, but only if this client owns it.
-
-        An injected shared controller is left running, its owner (the
-        entry) stops it. A self-built controller is stopped and cleared.
-        """
+        """Stop the aiohomekit controller only when this client built it, leaving an injected shared one to its owner."""
         if self._controller is not None and self._owns_controller:
             try:
                 await self._controller.async_stop()
@@ -432,11 +388,9 @@ class HomeKitClient:
         self._reconnect_task.add_done_callback(self._restore_catch_up_fetch)
 
     def _restore_catch_up_fetch(self, _task: asyncio.Task[None]) -> None:
-        """Make the next reconnect callbacks ask for the catch-up fetch again."""
         self._catch_up_fetch = True
 
     async def _reconnect_loop(self) -> None:
-        """Reconnect indefinitely, backing off per `_BACKOFF_SCHEDULE` with jitter."""
         self._is_connected = False
         self._last_disconnected = dt_util.utcnow().isoformat()
         self._run_disconnect_callbacks()
@@ -473,12 +427,9 @@ class HomeKitClient:
                     continue
             except AuthenticationError as err:
                 await self._handle_homekit_pairing_invalid(err)
-                return  # stop the loop: retrying is pointless
+                return
             except Exception:
-                # Detached background task: an uncaught exception would kill
-                # it and stop reconnecting forever, so catch to keep it
-                # backing off. Broad catch is deliberate; warning (not debug)
-                # so a programmer bug still leaves a trace, not a dead task.
+                # Broad on purpose: an uncaught exception would end this detached task and stop reconnecting, and the warning keeps a bug visible.
                 _LOGGER.warning(
                     "HomeKit: reconnect attempt %d failed for home %s, "
                     "will back off and retry",
@@ -491,7 +442,6 @@ class HomeKitClient:
             backoff_idx += 1
 
     def _run_disconnect_callbacks(self) -> None:
-        """Run every disconnect callback, isolating each so one failure can't abort the loop."""
         for cb in self._on_disconnect_callbacks:
             try:
                 cb()
@@ -501,14 +451,11 @@ class HomeKitClient:
                 _LOGGER.debug("HomeKit: disconnect callback error details", exc_info=True)
 
     async def _run_reconnect_callbacks(self) -> None:
-        """Await every post-reconnect callback, isolating each so one failure can't abort the rest."""
         for cb in self._on_reconnect_callbacks:
             try:
                 await cb()
             except Exception:
-                # Callbacks are injected by other subsystems, so isolate
-                # each: one failing must not abort the rest or the
-                # reconnect. Broad catch is deliberate.
+                # Broad on purpose: callbacks come from other subsystems, and one failing must not abort the rest or the reconnect.
                 _LOGGER.warning(
                     "HomeKit: post-reconnect setup callback failed, local "
                     "control may degrade until the next reconnect cycle",
@@ -542,8 +489,7 @@ class HomeKitClient:
                     break
                 saw_paired_bridge = True
 
-            # Typed so the options flow maps these onto its "already paired"
-            # and "could not reach the bridge" messages.
+            # Typed so the options flow can map them to its "already paired" and "could not reach the bridge" messages.
             if bridge_hkid is None:
                 if saw_paired_bridge:
                     raise AlreadyPairedError(  # type: ignore[no-untyped-call]
@@ -636,8 +582,7 @@ class HomeKitClient:
                 return result
             return []
         except Exception:
-            # Broad on purpose, matching every other bridge-touching method
-            # here: must degrade, not crash the whole config entry.
+            # Broad on purpose: a failing bridge call must degrade to an empty list, not crash the config entry.
             _LOGGER.debug(
                 "HomeKit: could not list accessories, connection may "
                 "be unhealthy, returning empty list",
@@ -646,22 +591,7 @@ class HomeKitClient:
             return []
 
     async def _shutdown_invalid_pairing(self) -> None:
-        """Irreversibly release a stale pairing so aiohomekit stops re-arming it.
-
-        A bridge reset/eviction leaves the bridge advertising over zeroconf while
-        tado_ce still holds the old pairing. aiohomekit's own connection reconnect
-        loop keeps re-arming on every re-advertise (gated on the pairing's
-        `_shutdown` flag), retrying pair-verify and failing auth every 1-2s.
-        `pairing.shutdown()` sets that flag then closes the connection, which is
-        what actually stops the re-arm; only a brand-new pairing object clears it.
-
-        `shutdown()` -> `close()` -> `_stop_connector()` re-awaits the connector
-        task that stored the AuthenticationError, so it re-raises that error out of
-        shutdown(); the swallow keeps the setup path a degrade, not a crash (the
-        flag is set before close() can raise, so the re-arm is stopped regardless).
-        Idempotent: a second call after `_pairing` is cleared is a no-op, so the
-        reconnect loop's repeated auth failures don't re-await a done connector.
-        """
+        """Release a stale pairing for good, because pairing.shutdown() sets the flag that stops aiohomekit re-arming it and may re-raise the stored auth error."""
         self._teardown_config_changed_listener()
         if self._pairing is None:
             return
@@ -676,12 +606,7 @@ class HomeKitClient:
         self._pairing = None
 
     def async_schedule_spin_recovery(self) -> None:
-        """Schedule a single-flight cancel-then-shutdown-then-reconnect recovery.
-
-        Called from a sync aiohomekit callback, so schedule rather than await.
-        Mirrors `_schedule_config_changed_rebuild`'s shape for the same reason
-        it exists.
-        """
+        """Schedule one cancel, shutdown and reconnect recovery at a time, since it is called from a sync aiohomekit callback."""
         if self._closing:
             return
         if self._spin_recovery_task is not None and not self._spin_recovery_task.done():
@@ -692,13 +617,7 @@ class HomeKitClient:
         self._spin_recovery_task.add_done_callback(_log_task_exception)
 
     async def _async_spin_recovery(self) -> None:
-        """Cancel the in-flight reconnect, shut the pairing down, then reconnect.
-
-        Sequential, not concurrent: cancel-and-await `_reconnect_task` BEFORE
-        `_shutdown_invalid_pairing()`, so nothing races the pairing this is
-        about to tear down. This removes the race a concurrent version had,
-        rather than detecting and reacting to it after the fact.
-        """
+        """Cancel and await the reconnect task before shutting the pairing down, so nothing races the pairing being torn down."""
         if self._reconnect_task is not None and not self._reconnect_task.done():
             self._reconnect_task.cancel()
             try:
@@ -707,13 +626,9 @@ class HomeKitClient:
                 pass
             self._reconnect_task = None
         if self._closing:
-            # This task's OWN cancellation (e.g. by async_disconnect, parked on
-            # the await above) surfaces via the same except clause as the
-            # reconnect task's, so stop rather than run recovery after being
-            # told to close.
+            # This task's own cancellation by async_disconnect is swallowed by the except above, so stop here instead of recovering after a close.
             return
-        # match _handle_homekit_pairing_invalid's convention: _shutdown_invalid_pairing
-        # does not set this itself. self._closing is deliberately NOT set here.
+        # _shutdown_invalid_pairing does not clear _is_connected, so it is cleared here; _closing stays unset so the reconnect below can run.
         self._is_connected = False
         await self._shutdown_invalid_pairing()
         _LOGGER.warning(
@@ -723,7 +638,6 @@ class HomeKitClient:
         await self.async_reconnect()
 
     async def _handle_homekit_pairing_invalid(self, err: Exception) -> None:  # noqa: ARG002
-        """Tear the stale pairing down and surface a Repair issue when pairing is permanently invalid."""
         from homeassistant.helpers import issue_registry as ir
 
         from .const import DOMAIN
@@ -749,7 +663,6 @@ class HomeKitClient:
         async_create_homekit_pairing_invalid_issue(self._hass, self._home_id)
 
     def _register_config_changed_listener(self) -> None:
-        """(Re)arm the config-changed listener on the current live pairing."""
         if self._unsub_config_changed is not None:
             self._unsub_config_changed()
             self._unsub_config_changed = None
@@ -760,18 +673,12 @@ class HomeKitClient:
         )
 
     def _teardown_config_changed_listener(self) -> None:
-        """Drop the config-changed listener; safe no-op when none is registered."""
         if self._unsub_config_changed is not None:
             self._unsub_config_changed()
             self._unsub_config_changed = None
 
     def _on_config_changed(self, config_num: int) -> None:  # noqa: ARG002
-        """Handle a bridge config-number bump: log and schedule a single-flight rebuild.
-
-        Sync by aiohomekit contract (invoked from a `for cb in listeners`
-        loop); it must not await or mutate the listener set here, so it only
-        logs and hands off to a scheduled task.
-        """
+        """Log a bridge config-number bump and hand the rebuild to a task, because aiohomekit calls this synchronously."""
         _LOGGER.info(
             "HomeKit: bridge reconfigured for home %s, rebuilding the local "
             "device map", mask_home_id(self._home_id),
@@ -779,12 +686,7 @@ class HomeKitClient:
         self._schedule_config_changed_rebuild()
 
     def _schedule_config_changed_rebuild(self) -> None:
-        """Schedule the rebuild once; a bump arriving mid-rebuild is subsumed.
-
-        aiohomekit refreshes its own accessory model before firing the
-        listener, so an in-flight rebuild already fetches the freshest model,
-        a duplicate schedule would only race it.
-        """
+        """Schedule the rebuild once, because aiohomekit refreshes its model before firing the listener and a duplicate would only race it."""
         if self._config_changed_task is not None and not self._config_changed_task.done():
             return
         self._config_changed_task = self._hass.async_create_task(
@@ -792,35 +694,19 @@ class HomeKitClient:
         )
 
     async def _async_config_changed_rebuild(self) -> None:
-        """Rebuild the local iid cache after a config-number bump, reusing the reconnect path."""
         if not self._is_connected:
             return
         await self._run_reconnect_callbacks()
 
 
-# ---------------------------------------------------------------------------
-# Config flow pairing steps (delegated from config_flow_options.py)
-# ---------------------------------------------------------------------------
-
-
 def _shared_controller(flow: TadoCEOptionsFlow) -> Any | None:
-    """Return the entry's shared HomeKit controller if one exists, else None.
-
-    When HomeKit is already enabled, the entry holds a warm long-lived
-    controller on its coordinator (entry.runtime_data); reusing it means the
-    pairing discovery cache is already populated. None when enabling from
-    scratch, the client then self-builds and the warm-up loop covers it.
-    """
+    """Return the entry's warm shared controller when HomeKit is already enabled, else None so the client builds its own."""
     coordinator = getattr(flow.config_entry, "runtime_data", None)
     return getattr(coordinator, "homekit_controller", None)
 
 
 def _flush_pending_advanced_options(flow: TadoCEOptionsFlow) -> bool:
-    """Persist Advanced Settings edits co-submitted with a re-pair/unpair redirect.
-
-    The redirect hands off before the parent step ever writes them. Returns
-    whether anything actually changed.
-    """
+    """Persist Advanced Settings edits submitted with a re-pair or unpair redirect, returning whether anything changed."""
     if not flow._pending_advanced_options:
         return False
     from .entity_cleanup import queue_cleanup_flags
@@ -833,14 +719,12 @@ def _flush_pending_advanced_options(flow: TadoCEOptionsFlow) -> bool:
     )
 
 
-# HomeKit setup code: 8 digits, shown as XXX-XX-XXX. Accept the code with or
-# without dashes; aiohomekit's check_pin_format requires the dashed form.
+# The setup code is 8 digits shown as XXX-XX-XXX; aiohomekit's check_pin_format requires the dashed form.
 _PIN_DIGITS_RE = re.compile(r"^\d{8}$")
 _PIN_DASHED_RE = re.compile(r"^\d{3}-\d{2}-\d{3}$")
 
 
 def _normalise_homekit_pin(raw: str) -> str | None:
-    """Return the dashed XXX-XX-XXX form, or None if not a valid 8-digit code."""
     candidate = raw.strip()
     if _PIN_DASHED_RE.match(candidate):
         return candidate
@@ -850,7 +734,6 @@ def _normalise_homekit_pin(raw: str) -> str | None:
 
 
 async def _cancel_pairing(flow: TadoCEOptionsFlow) -> ConfigFlowResult:
-    """Leave the pairing step without pairing: pending general edits are saved with HomeKit off, pending advanced edits are flushed."""
     if flow._pending_general_options:
         flow._pending_general_options["homekit_enabled"] = False
         return await flow._advance_first_enable("homekit_pairing")
@@ -883,8 +766,6 @@ async def async_step_homekit_pairing(
     home_devices = coordinator.data.get("home_devices") or []
     if _bridgeless_home(zones_info, home_devices):
         if user_input is not None:
-            # Acknowledged: cancel pairing the same way an empty PIN does,
-            # since there's no bridge for this home to pair with.
             return await _cancel_pairing(flow)
         return flow.async_show_form(
             step_id="homekit_pairing",
@@ -895,8 +776,6 @@ async def async_step_homekit_pairing(
     if user_input is not None:
         raw = user_input.get("homekit_pin", "").strip()
         if not raw:
-            # Empty PIN: cancel pairing and revert the homekit_enabled
-            # flag so the options form reflects the actual state.
             return await _cancel_pairing(flow)
 
         pin = _normalise_homekit_pin(raw)
@@ -914,11 +793,7 @@ async def async_step_homekit_pairing(
                 try:
                     await client.async_pair(pin)
 
-                    # Reuse the coordinator captured at the top of this
-                    # function rather than re-reading runtime_data: a
-                    # successful pair here would otherwise race an unload
-                    # that clears runtime_data mid-pair and get reported as
-                    # a pairing failure despite having succeeded.
+                    # The coordinator captured above is reused, because re-reading runtime_data could race an unload and report a successful pair as a failure.
                     zones_info = coordinator.data.get("zones_info") or []
                     mapping = await async_rebuild_and_save_mapping(
                         flow.hass, client, home_id, zones_info,
@@ -941,16 +816,10 @@ async def async_step_homekit_pairing(
                     )
 
                 if flow._pending_general_options:
-                    # First enable: writing the options flips homekit_enabled,
-                    # and the update listener reloads the entry for us.
+                    # On first enable, writing the options flips homekit_enabled and the update listener reloads the entry.
                     return await flow._advance_first_enable("homekit_pairing")
 
-                # Re-pair: pairing happened on a throwaway client, so the
-                # entry's live client still holds whatever state it had, and
-                # after a pairing-invalid teardown that state is permanently
-                # inert (`_closing` latched, no pairing). Reload explicitly,
-                # unless the flush above already did (writing changed
-                # options triggers its own).
+                # Re-pair ran on a throwaway client, and a live client after a pairing-invalid teardown stays inert (`_closing` latched), so reload unless the flush already triggered one.
                 if not _flush_pending_advanced_options(flow):
                     flow.hass.config_entries.async_schedule_reload(
                         flow.config_entry.entry_id,
@@ -970,9 +839,7 @@ async def async_step_homekit_pairing(
             except (BackoffError, BusyError):
                 errors["homekit_pin"] = "homekit_busy"
             except TransportNotSupportedError:
-                # No _hap zeroconf browser on this host, so pairing can't
-                # start. Name the real cause (missing zeroconf) instead of a
-                # generic "pairing failed".
+                # No _hap zeroconf browser on this host, so pairing cannot start; name that cause instead of a generic failure.
                 errors["homekit_pin"] = "homekit_no_zeroconf"
                 _LOGGER.warning(
                     "HomeKit: pairing unavailable, no zeroconf _hap browser "
@@ -980,10 +847,7 @@ async def async_step_homekit_pairing(
                     "configuration.yaml and restart.",
                 )
             except Exception as err:
-                # Final backstop after the typed catches above: a config flow
-                # must never crash, it has to show the user a form with an
-                # error, so any unmapped exception falls through to the
-                # generic key. Broad catch is deliberate.
+                # Broad on purpose: a config flow must show a form with an error rather than crash, so any exception the typed catches missed maps to the generic key.
                 errors["homekit_pin"] = "homekit_pairing_failed"
                 _LOGGER.warning("HomeKit: pairing failed: %s", err)
 
@@ -1007,12 +871,7 @@ async def async_step_homekit_unpair(
     flow: TadoCEOptionsFlow,
     user_input: dict[str, Any] | None = None,
 ) -> ConfigFlowResult:
-    """Drive the options-flow HomeKit unpairing sub-step.
-
-    Performs the unpair and clears local credentials, even if the
-    bridge can't be contacted (so a permanently-offline bridge
-    doesn't trap the user with no recovery path).
-    """
+    """Drive the options-flow HomeKit unpair sub-step, clearing local credentials even when the bridge cannot be reached."""
     import probatio as vol
 
     if user_input is not None:
@@ -1023,9 +882,7 @@ async def async_step_homekit_unpair(
             )
 
             try:
-                # Connect first so the unpair can also clear the bridge's
-                # side of the pairing, best-effort, falls through on
-                # failure.
+                # Connect first so the unpair can also clear the bridge's side of the pairing, best effort.
                 await client.async_connect()
                 await client.async_unpair()
             finally:

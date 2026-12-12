@@ -26,6 +26,14 @@
           }
         }
       },
+      "early_start_active": {
+        "name": "Early Start attivo",
+        "state_attributes": {
+          "end": {
+            "name": "Fine"
+          }
+        }
+      },
       "preheat_now": {
         "name": "Preriscaldamento ora",
         "state_attributes": {
@@ -131,6 +139,9 @@
       },
       "refresh_schedule": {
         "name": "Aggiorna pianificazione"
+      },
+      "resume_schedule": {
+        "name": "Riprendi pianificazione"
       },
       "boost": {
         "name": "Boost"
@@ -1199,10 +1210,6 @@
       "name": "Imposta offset di temperatura del clima",
       "description": "Imposta l'offset di temperatura (calibrazione) per un dispositivo climatico Tado. Compatibile con l'integrazione Tado integrata.",
       "fields": {
-        "entity_id": {
-          "name": "Entità",
-          "description": "L'entità climatica per la quale impostare l'offset."
-        },
         "offset": {
           "name": "Offset",
           "description": "Offset di temperatura in gradi Celsius (da -9,9 a +10)."
@@ -1237,10 +1244,6 @@
       "name": "Imposta configurazione assenza del clima",
       "description": "Configura la temperatura da usare quando tutti sono fuori casa.",
       "fields": {
-        "entity_id": {
-          "name": "Entità",
-          "description": "L'entità climatica per cui configurare le impostazioni di assenza."
-        },
         "mode": {
           "name": "Modalità",
           "description": "Modalità assenza: 'auto' per la regolazione intelligente di Tado, 'manual' per una temperatura fissa, 'off' per spegnere il riscaldamento."
@@ -1257,13 +1260,7 @@
     },
     "get_climate_temperature_offset": {
       "name": "Ottieni offset di temperatura del clima",
-      "description": "Recupera l'offset di temperatura attuale (calibrazione) di un dispositivo climatico Tado. Restituisce il valore dell'offset da usare nelle automazioni.",
-      "fields": {
-        "entity_id": {
-          "name": "Entità",
-          "description": "L'entità climatica di cui ottenere l'offset."
-        }
-      }
+      "description": "Recupera l'offset di temperatura attuale (calibrazione) di un dispositivo climatico Tado. Restituisce il valore dell'offset da usare nelle automazioni."
     },
     "activate_climate_open_window": {
       "name": "Attiva finestra aperta del clima (Auto-Assist)",
@@ -1323,10 +1320,6 @@
       "name": "Imposta schema di pianificazione attivo del clima",
       "description": "Cambia lo schema di pianificazione (1 giorno, 3 giorni o 7 giorni) seguito da una zona di riscaldamento o climatizzazione. La pianificazione della zona viene poi ricaricata da Tado, se era già stata caricata.",
       "fields": {
-        "entity_id": {
-          "name": "Entità",
-          "description": "Le entità climate di cui cambiare lo schema di pianificazione."
-        },
         "timetable": {
           "name": "Schema di pianificazione",
           "description": "Lo schema di pianificazione da attivare."
@@ -1340,6 +1333,24 @@
     "resume_water_heater_schedule": {
       "name": "Riprendi la pianificazione dello scaldacqua",
       "description": "Elimina qualsiasi deroga manuale nella zona dell'acqua calda e torna alla pianificazione automatica."
+    },
+    "get_climate_schedule": {
+      "name": "Ottieni pianificazione del clima",
+      "description": "Restituisce la pianificazione di una zona di riscaldamento così come Tado CE l'ha salvata. La risposta contiene lo schema di pianificazione, i blocchi di ogni tipo di giorno e i giorni che non è stato possibile caricare. Non viene fatta alcuna chiamata a Tado, quindi prema prima Aggiorna pianificazione se la pianificazione è cambiata nell'app Tado."
+    },
+    "set_climate_schedule_blocks": {
+      "name": "Imposta blocchi della pianificazione del clima",
+      "description": "Sostituisce i blocchi di un tipo di giorno nello schema di pianificazione attivo di una zona di riscaldamento. I blocchi devono coprire l'intera giornata, iniziare alle 00:00 e finire alle 00:00, con orari su una griglia di 15 minuti. Una temperatura è un numero a passi di 0,5 tra il minimo e il massimo della zona, oppure off. Poi la pianificazione viene ricaricata da Tado e restituita come risposta. Solo zone di riscaldamento.",
+      "fields": {
+        "day_type": {
+          "name": "Tipo di giorno",
+          "description": "Il tipo di giorno da sostituire. Deve appartenere allo schema di pianificazione attivo della zona, cioè da lunedì a domenica per uno schema di 1 giorno, da lunedì a venerdì, sabato o domenica per uno schema di 3 giorni, oppure un singolo giorno della settimana per uno schema di 7 giorni."
+        },
+        "blocks": {
+          "name": "Blocchi",
+          "description": "I blocchi della giornata in ordine. Ogni blocco ha un inizio e una fine nel formato HH:MM, una temperatura in gradi o il testo off e, facoltativamente, geolocation_override con true o false."
+        }
+      }
     },
     "restore_climate_previous_state": {
       "name": "Ripristina lo stato precedente del clima",
@@ -1433,6 +1444,19 @@
         "exponential": "Curvo"
       }
     },
+    "schedule_day_type": {
+      "options": {
+        "monday_to_sunday": "Da lunedì a domenica",
+        "monday_to_friday": "Da lunedì a venerdì",
+        "saturday": "Sabato",
+        "sunday": "Domenica",
+        "monday": "Lunedì",
+        "tuesday": "Martedì",
+        "wednesday": "Mercoledì",
+        "thursday": "Giovedì",
+        "friday": "Venerdì"
+      }
+    },
     "active_timetable": {
       "options": {
         "one_day": "1 giorno",
@@ -1472,26 +1496,23 @@
     "water_heater_not_found": {
       "message": "Entità scaldacqua non trovata: {entity_id}"
     },
+    "water_heater_unavailable": {
+      "message": "Lo scaldacqua {entity_id} non è disponibile al momento, quindi il timer non è stato impostato."
+    },
     "timer_set_failed": {
       "message": "Impossibile impostare il timer di {duration} min per {zone_name}: {error}"
     },
     "offset_write_failed": {
-      "message": "Impossibile impostare l'offset di temperatura per {entity_id}: nessuno dei {device_count} dispositivi ha accettato la scrittura. Verificare che i dispositivi siano online e riprovare."
+      "message": "Impossibile impostare l'offset di temperatura per {entity_id}: non tutti i {device_count} dispositivi hanno accettato la scrittura, quindi l'offset resta invariato in Tado CE. Verificare che i dispositivi siano online e riprovare."
     },
     "timer_set_all_zones_failed": {
       "message": "Impossibile impostare il timer. Motivo: {reasons}"
-    },
-    "state_restore_failed": {
-      "message": "Ripristino dello stato non riuscito per {entity_id}. Il cloud ha rifiutato la chiamata. Lo stato acquisito è stato conservato, quindi può riprovare."
-    },
-    "resume_schedule_failed": {
-      "message": "Impossibile riprendere la pianificazione per {entity_id}. Il cloud ha rifiutato la chiamata. Riprovare."
     },
     "turn_off_all_no_climate_zones": {
       "message": "In questa casa Tado non sono state trovate zone di riscaldamento o AC, quindi non c'è nulla da spegnere."
     },
     "turn_off_all_zones_failed": {
-      "message": "Impossibile spegnere alcuna zona. Il cloud di Tado ha rifiutato ogni chiamata in questo ciclo. Motivi: {reasons}. Controlli la quota API dell'integrazione oppure riprovi."
+      "message": "Impossibile spegnere alcuna zona. Il cloud di Tado ha rifiutato o non ha risposto a ogni chiamata in questo ciclo. Motivi: {reasons}. Controlli la quota API dell'integrazione oppure riprovi."
     },
     "auth_required": {
       "message": "È richiesta l'autenticazione Tado. Autentichi nuovamente l'integrazione."
@@ -1532,11 +1553,62 @@
     "cloud_blocked": {
       "message": "Per il momento Tado sta bloccando le richieste da questa connessione. Attenda qualche minuto e riprovi; non serve accedere di nuovo."
     },
-    "no_matching_zones": {
-      "message": "Nessuna zona Tado CE corrisponde alla selezione per questo servizio ({domains}). Selezioni almeno una zona Tado CE."
+    "schedule_not_cached": {
+      "message": "Tado CE non ha alcuna pianificazione salvata per {entity_id}. Prema Aggiorna pianificazione e riprovi."
     },
-    "zone_not_available": {
-      "message": "Al momento {entity_id} non è disponibile come zona Tado CE. La zona potrebbe essere disattivata o ancora in caricamento."
+    "schedule_write_heating_only": {
+      "message": "Imposta blocchi della pianificazione del clima funziona solo sulle zone di riscaldamento, e {entity_id} non lo è."
+    },
+    "set_schedule_blocks_failed": {
+      "message": "Imposta blocchi della pianificazione del clima non è riuscito per {entity_id}. La pianificazione resta invariata. Riprovi."
+    },
+    "cloud_write_unknown_reading": {
+      "message": "Tado non ha risposto in tempo, quindi non si sa se la lettura sia stata salvata. Controlli la lettura nell'app Tado prima di inviarla di nuovo."
+    },
+    "cloud_write_unknown": {
+      "message": "Tado non ha risposto in tempo, quindi Tado CE non può sapere se la modifica è stata salvata. Controlli il valore nell'app Tado prima di riprovare."
+    },
+    "schedule_day_type_not_in_timetable": {
+      "message": "Lo schema di pianificazione attivo di {entity_id} è {timetable} e ha i tipi di giorno {day_types}. {day_type} non ne fa parte."
+    },
+    "schedule_blocks_empty": {
+      "message": "Indichi almeno un blocco per {entity_id}."
+    },
+    "schedule_block_unknown_key": {
+      "message": "Il blocco {block} di {entity_id} contiene una chiave non consentita, {key}. Usi solo start, end, temperature e geolocation_override."
+    },
+    "schedule_block_field_missing": {
+      "message": "Il blocco {block} di {entity_id} non ha {field}."
+    },
+    "schedule_time_invalid": {
+      "message": "Il blocco {block} di {entity_id} ha {value} come {field}. Usi il formato HH:MM, per esempio 07:30."
+    },
+    "schedule_time_off_grid": {
+      "message": "Il blocco {block} di {entity_id} ha {value} come {field}. Gli orari devono stare su una griglia di 15 minuti, cioè ai minuti 00, 15, 30 o 45."
+    },
+    "schedule_first_block_start": {
+      "message": "Il primo blocco di {entity_id} inizia alle {value}. Deve iniziare alle 00:00."
+    },
+    "schedule_last_block_end": {
+      "message": "L'ultimo blocco di {entity_id} finisce alle {value}. Deve finire alle 00:00."
+    },
+    "schedule_block_end_not_after_start": {
+      "message": "Il blocco {block} di {entity_id} va dalle {start} alle {end}. Un blocco deve finire dopo il suo inizio, e solo l'ultimo blocco può finire alle 00:00."
+    },
+    "schedule_blocks_not_contiguous": {
+      "message": "Il blocco {block} di {entity_id} inizia alle {start}, che non è l'ora in cui finisce il blocco precedente. I blocchi devono susseguirsi senza vuoti né sovrapposizioni."
+    },
+    "schedule_temperature_invalid": {
+      "message": "Il blocco {block} di {entity_id} ha {value} come temperatura. Usi un numero o il testo off."
+    },
+    "schedule_temperature_step": {
+      "message": "Il blocco {block} di {entity_id} ha {value} come temperatura. Usi passi di 0,5 gradi."
+    },
+    "schedule_temperature_out_of_range": {
+      "message": "Il blocco {block} di {entity_id} ha {value} come temperatura. La zona accetta da {minimum} a {maximum} gradi."
+    },
+    "schedule_geolocation_invalid": {
+      "message": "Il blocco {block} di {entity_id} ha un geolocation_override che non è né true né false."
     },
     "set_active_timetable_failed": {
       "message": "'Imposta schema di pianificazione attivo del clima' non è riuscito per {entity_id}. Il cloud non ha confermato il nuovo schema, quindi la zona mantiene quello attuale. Riprovi."
@@ -1624,8 +1696,11 @@
         }
       },
       "authorize": {
-        "title": "Autorizzare Tado",
-        "description": "**Passo 1:** Fare clic sul link qui sotto per aprire il login di Tado:\n\n**[Fare clic qui per autorizzare]({url})**\n\n**Passo 2:** Acceda al suo account Tado e autorizzi la connessione.\n\n**Passo 3:** Quando sul sito di Tado compare \"Successfully connected\", faccia clic su Invia qui sotto."
+        "title": "Autorizzare Tado"
+      },
+      "authorize_failed": {
+        "title": "Accesso a Tado non completato",
+        "description": "Tado non ha confermato l'accesso. Fare clic su Invia per riprovare."
       },
       "select_home": {
         "title": "Seleziona casa",
@@ -1642,16 +1717,14 @@
         "description": "L'autenticazione Tado è scaduta. Fare clic su Invia per avviare una nuova autenticazione."
       },
       "reauth_authorize": {
-        "title": "Autorizzare Tado",
-        "description": "**Passo 1:** Fare clic sul link qui sotto per aprire il login di Tado:\n\n**[Fare clic qui per autorizzare]({url})**\n\n**Passo 2:** Acceda al suo account Tado e autorizzi la connessione.\n\n**Passo 3:** Quando sul sito di Tado compare \"Successfully connected\", faccia clic su Invia qui sotto."
+        "title": "Autorizzare Tado"
       },
       "reconfigure": {
         "title": "Autentica di nuovo Tado CE",
         "description": "Fare clic su Invia per avviare la riautenticazione. In questo modo si aggiorneranno le credenziali di Tado senza rimuovere l'integrazione."
       },
       "reconfigure_authorize": {
-        "title": "Autorizzare Tado",
-        "description": "**Passo 1:** Fare clic sul link qui sotto per aprire il login di Tado:\n\n**[Fare clic qui per autorizzare]({url})**\n\n**Passo 2:** Acceda al suo account Tado e autorizzi la connessione.\n\n**Passo 3:** Quando sul sito di Tado compare \"Successfully connected\", faccia clic su Invia qui sotto."
+        "title": "Autorizzare Tado"
       },
       "reconfigure_select_home": {
         "title": "Seleziona casa",
@@ -1660,6 +1733,9 @@
           "home": "Casa"
         }
       }
+    },
+    "progress": {
+      "wait_for_tado": "**[Fare clic qui per accedere a Tado]({url})**\n\nAcceda al suo account Tado e autorizzi la connessione. Questa pagina prosegue da sola non appena Tado conferma, quindi qui non è necessario premere nulla."
     },
     "abort": {
       "already_configured": "Questa casa Tado è già configurata in Tado CE.",
@@ -1672,7 +1748,6 @@
     "error": {
       "cannot_connect": "Impossibile connettersi a Tado. Verificare la connessione a Internet.",
       "invalid_token": "Token di aggiornamento non valido o scaduto. Controllare il token e riprovare.",
-      "auth_pending": "Autorizzazione non ancora completata. Autorizzi prima sul sito di Tado, poi faccia di nuovo clic su Invia.",
       "authorization_failed": "Autorizzazione fallita. Riprovare dall'inizio.",
       "rate_limited": "I server di Tado stanno limitando temporaneamente le richieste. Attenda qualche minuto e riprovi."
     }
@@ -1729,6 +1804,7 @@
               "external_temp_sensor": "Sensore di temperatura esterno",
               "use_external_humidity": "Sostituisci il sensore di umidità di Tado",
               "external_humidity_sensor": "Sensore di umidità esterno",
+              "zone_sensors_follow_external": "Mostra le letture esterne nei sensori di zona",
               "svc_mode": "Modalità Smart Valve Control",
               "svc_offset_min_change": "Variazione minima di Offset Sync"
             },
@@ -1737,6 +1813,7 @@
               "external_temp_sensor": "Il sensore da usare al posto della lettura di temperatura integrata di Tado. Attivi l'interruttore qui sopra per usarlo.",
               "use_external_humidity": "Attivi per usare il suo sensore di umidità al posto di quello integrato di Tado. Disattivandolo e salvando si rimuove il sensore scelto, quindi dovrà sceglierlo di nuovo.",
               "external_humidity_sensor": "Il sensore da usare al posto della lettura di umidità integrata di Tado. Attivi l'interruttore qui sopra per usarlo.",
+              "zone_sensors_follow_external": "Attivi questa opzione per far sì che i sensori di temperatura e umidità di questa zona mostrino i sensori esterni qui sopra, come fa la scheda clima. Il loro attributo data_source indica allora external. Smart Valve Control, Offset Sync e gli altri sensori di questa zona continuano a usare le letture proprie del termostato.",
               "svc_mode": "Usa il sensore esterno per migliorare la precisione del TRV. Compare quando per questa zona è stato salvato un sensore di temperatura esterno. Offset Sync (consigliato) corregge in modo discreto la lettura di temperatura del TRV e si ferma fuori dalle ore diurne impostate in Impostazioni avanzate. Funziona insieme a Tado, con una migliore durata della batteria del TRV. Valve Target sostituisce direttamente il setpoint del TRV. È più aggressivo, quindi lo usi solo quando Offset Sync non basta.",
               "svc_offset_min_change": "Offset Sync scrive un nuovo offset nel termostato solo quando cambierebbe di almeno questo valore (0,5–3,0 °C, predefinito 0,5). Valori più alti significano meno scritture e migliore durata della batteria, ma la temperatura nell'app Tado è meno esatta. Compare dopo il salvataggio con Offset Sync selezionato."
             }
@@ -1766,7 +1843,7 @@
               "min_temp": "Temperatura target minima consentita (5-25°C)",
               "max_temp": "Temperatura target massima consentita (15-30°C)",
               "surface_temp_offset": "Correzione aggiunta alla stima di Tado CE della temperatura di superficie delle pareti di questa zona per il rischio di muffa (da -5 a +5 °C). Se le pareti risultano più fredde della stima, usi un valore negativo.",
-              "display_temp_source": "Da dove provengono temperatura ambiente, target e stato acceso/spento di questa zona quando HomeKit è connesso. Automatico usa HomeKit finché il suo valore è aggiornato e altrimenti il cloud Tado. HomeKit preferisce il valore locale ma ricade comunque sul cloud. Cloud usa sempre il valore di Tado. Un sensore di temperatura esterno per questa zona ha la precedenza sulla temperatura ambiente."
+              "display_temp_source": "Da dove provengono temperatura ambiente, target e stato acceso/spento di questa zona quando HomeKit è connesso. Automatico usa HomeKit finché il suo valore è aggiornato e altrimenti il cloud Tado. HomeKit preferisce il valore locale ma ricade comunque sul cloud. Cloud usa sempre il valore di Tado. Un sensore di temperatura esterno per questa zona ha la precedenza sulla temperatura ambiente nella scheda clima e nel sensore di temperatura della zona quando «Mostra le letture esterne nei sensori di zona» è attivo."
             }
           }
         }
@@ -1791,7 +1868,7 @@
               "weather_enabled": "Temperatura esterna e intensità solare da Tado. Circa 1 chiamata API a ogni aggiornamento. Intervallo di aggiornamento configurabile in Impostazioni avanzate → Polling, ritardi e valori predefiniti.",
               "mobile_devices_enabled": "Traccia la posizione di ogni telefono per la presenza per dispositivo. Le posizioni si aggiornano circa una volta all'ora (ogni 4 ore con la quota Tado gratuita). Per aggiornamenti più rapidi, attivi questa opzione, salvi, poi abiliti Sincronizzazione mobile frequente in Impostazioni avanzate → Polling, ritardi e valori predefiniti.",
               "schedule_calendar_enabled": "Mostra le pianificazioni di riscaldamento Tado come voci del calendario in HA",
-              "offset_enabled": "Mostra sulle entità climatiche l'offset di calibrazione della temperatura impostato nell'app Tado. Costa 1 chiamata API per zona di riscaldamento o AC a ogni sincronizzazione completa (circa ogni ora), più al massimo una rilettura della zona ogni 30 minuti.",
+              "offset_enabled": "Mostra sulle entità climatiche l'offset di calibrazione della temperatura impostato nell'app Tado. Costa 1 chiamata API per zona di riscaldamento dopo la configurazione o un riavvio e una volta al giorno dopo la mezzanotte locale, più al massimo una rilettura della zona ogni 30 minuti (non con il piano da 100 chiamate).",
               "heating_circuit_enabled": "Assegna ogni zona di riscaldamento a un circuito della caldaia, oppure a nessuno, così che le sue valvole si aprano comunque per il calore residuo senza accendere la caldaia. Richiede un bridge con circuiti della caldaia. Si aggiorna con la normale cadenza di sincronizzazione, non subito."
             }
           },
@@ -1981,7 +2058,7 @@
             "data_description": {
               "use_outdoor_temp_entity": "Disattivi per smettere di usare il suo sensore esterno. Salvando, l'entità selezionata viene cancellata. Il rischio di muffa torna quindi a dipendere dalla temperatura ambiente e la compensazione meteo usa i dati meteo di Tado, se Dati meteo è attivo.",
               "outdoor_temp_entity": "Sensore che fornisce la temperatura esterna (ad esempio weather.home o un sensore locale)",
-              "boiler_flow_temp_entity": "Il suo sensore di temperatura di mandata della caldaia (ad esempio ebusd, OpenTherm Gateway o myVaillant), usato quando Tado non comunica una temperatura di mandata. Alimenta il sensore Temperatura di mandata della caldaia e l'avviso sulla mandata. Non pilota la compensazione meteo, che richiede Internet Bridge."
+              "boiler_flow_temp_entity": "Il suo sensore di temperatura di mandata della caldaia (ad esempio ebusd, OpenTherm Gateway o myVaillant), usato quando Tado non comunica una temperatura di mandata. Alimenta il sensore di mandata della caldaia dell'hub, quello costruito dalla sua entità e distinto dal sensore di Internet Bridge, e l'avviso sulla mandata. Non pilota la compensazione meteo, che richiede Internet Bridge."
             }
           }
         }

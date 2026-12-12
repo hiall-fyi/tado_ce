@@ -5,18 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-# ---------------------------------------------------------------------------
-# Dataclasses
-# ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class DiscoveredField:
     """Represent a single discovered leaf field from Bridge API response."""
 
-    path: str  # dot-notation, e.g. "boiler.outputTemperature.celsius"
-    value: object  # raw value from API
-    value_type: str  # "number", "string", "boolean"
+    path: str
+    value: object
+    value_type: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +26,7 @@ class FieldEnrichment:
     translation_key: str | None = None
     enabled_default: bool = True
     value_formatter: str | None = None  # name of format function in format_helpers.py
-    platform: str = "sensor"  # "sensor", "binary_sensor", "number"
+    platform: str = "sensor"
     unique_id_suffix: str | None = None  # explicit; None derives bridge_<path>
 
 
@@ -41,7 +37,6 @@ class ResolvedEntity:
     path: str
     value: object
     value_type: str
-    # Resolved metadata (from enrichment or inference)
     device_class: str | None
     state_class: str | None
     unit_of_measurement: str | None
@@ -49,20 +44,20 @@ class ResolvedEntity:
     entity_category: str | None
     translation_key: str | None
     enabled_default: bool
-    display_value: str  # formatted for HA state
-    unique_id_suffix: str  # for unique_id construction
-    suggested_name: str  # human-readable name
-    platform: str  # "sensor", "binary_sensor", "number"
-    source: str  # "enrichment" or "inference"
+    display_value: str
+    unique_id_suffix: str
+    suggested_name: str
+    platform: str
+    source: str
 
 
 @dataclass(frozen=True, slots=True)
 class ResponseDiff:
     """Represent differences between two consecutive Bridge API responses."""
 
-    added: tuple[str, ...]  # new field paths
-    removed: tuple[str, ...]  # disappeared field paths
-    type_changed: tuple[tuple[str, str, str], ...]  # (path, old_type, new_type)
+    added: tuple[str, ...]
+    removed: tuple[str, ...]
+    type_changed: tuple[tuple[str, str, str], ...]
 
     @property
     def has_changes(self) -> bool:
@@ -101,24 +96,19 @@ class ResponseDiff:
 class BridgeCapabilities:
     """Represent wiring capabilities derived from discovered fields."""
 
-    wiring_type: str  # "OpenTherm", "eBUS", "Relay", "Unknown"
+    wiring_type: str
     has_temperature_monitoring: bool
     has_flow_temperature: bool
     has_output_temperature: bool
     has_max_temp_control: bool
     discovered_field_count: int
-    device_type: str | None  # e.g. "RU02", "BP02"
+    device_type: str | None
 
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
 
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 
 def _detect_value_type(value: object) -> str:
-    """Classify a Python value into number/string/boolean."""
     if isinstance(value, bool):
         return "boolean"
     if isinstance(value, (int, float)):
@@ -127,13 +117,7 @@ def _detect_value_type(value: object) -> str:
 
 
 def _split_camel(name: str) -> str:
-    """Split camelCase into space-separated words."""
     return _CAMEL_RE.sub(" ", name).strip()
-
-
-# ---------------------------------------------------------------------------
-# Public functions
-# ---------------------------------------------------------------------------
 
 
 def generate_entity_name(path: str) -> str:
@@ -167,12 +151,7 @@ def get_unique_id_suffix(
     path: str,
     enrichment: dict[str, FieldEnrichment] | None = None,
 ) -> str:
-    """Return the unique_id suffix for a field path.
-
-    An enrichment entry may name its suffix explicitly. Anything else,
-    including a field the API added that no entry describes, derives
-    bridge_<path>, which the cleanup open tail is what covers.
-    """
+    """Return the enrichment entry's explicit unique_id suffix for a field path, else bridge_<path>."""
     if enrichment and (entry := enrichment.get(path)) and entry.unique_id_suffix:
         return entry.unique_id_suffix
     return f"bridge_{path.replace('.', '_')}"
@@ -184,7 +163,6 @@ def resolve_entities(
     skip_paths: frozenset[str] = frozenset(),
 ) -> list[ResolvedEntity]:
     """Apply enrichment + type inference to produce ResolvedEntity list."""
-    # Lazy import to avoid circular dependency: inference is a separate module
     from .bridge_type_inference import format_display_value, infer_metadata
 
     resolved: list[ResolvedEntity] = []
@@ -297,7 +275,6 @@ def extract_capabilities(fields: list[DiscoveredField]) -> BridgeCapabilities:
 
 
 def _infer_wiring_type(paths: set[str], state_val: str) -> str:
-    """Infer wiring type from field paths and state value."""
     has_boiler = any(p.startswith("boiler.") for p in paths)
 
     if not has_boiler:

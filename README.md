@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-blue?style=for-the-badge&logo=home-assistant) ![Stable](https://img.shields.io/badge/Stable-4.6.0-brightgreen?style=for-the-badge) ![Beta](https://img.shields.io/badge/Beta-5.0.0--beta.2-purple?style=for-the-badge) ![License](https://img.shields.io/badge/License-AGPL--3.0-lightgrey?style=for-the-badge)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.11%2B-blue?style=for-the-badge&logo=home-assistant) ![Stable](https://img.shields.io/badge/Stable-4.6.0-brightgreen?style=for-the-badge) ![Beta](https://img.shields.io/badge/Beta-5.0.0--beta.3-purple?style=for-the-badge) ![License](https://img.shields.io/badge/License-AGPL--3.0-lightgrey?style=for-the-badge)
 
 ![GitHub stars](https://img.shields.io/github/stars/hiall-fyi/tado_ce?style=for-the-badge&logo=github) [![Buy Me A Coffee](https://img.shields.io/badge/Support-Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/hiallfyi)
 
@@ -28,7 +28,7 @@ Three situations where it's worth considering:
    [Learn more: Smart Polling & API Management →](FEATURES_GUIDE.md#smart-polling)
 2. **Your TRV reads hot and the room never reaches target.** A TRV (thermostatic radiator valve) sits on the radiator and reads warmer than the room, so Tado closes the valve before the room is warm. Smart Valve Control fixes that with an external sensor, either by changing the temperature offset Tado's own algorithm sees (Offset Sync) or by overriding the setpoint (Valve Target).
    [Learn more: Smart Valve Control →](FEATURES_GUIDE.md#smart-valve-control)
-3. **You need a feature the built-in integration doesn't have.** Multi-home support, Weather Compensation for OpenTherm boilers, Actionable Insights, mould-risk monitoring, thermal analytics and a schedule calendar. See the comparison below.
+3. **You need a feature the built-in integration doesn't have.** Multi-home support, Weather Compensation for boilers that take a flow temperature limit from the thermostat, Actionable Insights, mould-risk monitoring, thermal analytics and a schedule calendar. See the comparison below.
    [Learn more: Advanced Analytics, Automation & Integration →](FEATURES_GUIDE.md#thermal-analytics)
 
 If none of those apply, the built-in Tado integration is fine. Tado CE isn't meant to replace a healthy install; it's the option for when a specific need arises.
@@ -37,7 +37,7 @@ If none of those apply, the built-in Tado integration is fine. Tado CE isn't mea
 
 ## Feature comparison
 
-![Home Assistant's built-in Tado integration compared with Tado CE. Both have climate, AC and hot water control, a hot water timer, presence and geofencing, and weather data. Only Tado CE has HomeKit local control, multi-home support, Smart Valve Control, Weather Compensation, Actionable Insights, thermal analytics, mould-risk monitoring and a schedule calendar entity. Adaptive polling and Heating Circuit Control exist in both, with different depth. Neither supports the Tado X series.](docs/images/tado-ce-feature-comparison.png)
+![Home Assistant's built-in Tado integration compared with Tado CE across 16 features. Both have climate, air conditioning and hot water control, the hot water timer and weather data. Only Tado CE has HomeKit local control, multi-home support, Smart Valve Control, Weather Compensation, Actionable Insights, thermal analytics and preheat, mould-risk monitoring, the schedule calendar, the Boost button and the Presence Mode select (Auto, Home or Away). Both have adaptive polling, Heating Circuit Control and Early start, with different depth: Tado CE adds day and night polling, per-type floors and quota-reserve tiers, fetches Heating Circuit data only when the option is on, and gives Early start as a switch and the same read-only binary sensor, where the built-in integration has the binary sensor only. Neither supports Tado X, which uses Matter over Thread and is handled by Home Assistant's own Matter integration. The schedule calendar is off by default, and Weather Compensation and HomeKit need the Internet Bridge.](docs/images/tado-ce-feature-comparison.png)
 
 Two of the checkmarks above are newer than they look. HA Core has since added its own quota-aware polling and a heating-circuit select, so the difference now is depth, not presence: Core's polling runs one interval formula, tado_ce adds day/night scheduling, per-type refresh floors, and quota-reserve tiers on top ([Smart Polling](FEATURES_GUIDE.md#smart-polling)); Core fetches heating circuits unconditionally on every heating-zone install, tado_ce only when you turn the option on ([Enhanced Controls](FEATURES_GUIDE.md#enhanced-controls)).
 
@@ -45,7 +45,7 @@ Two of the checkmarks above are newer than they look. HA Core has since added it
 
 ## Supported devices
 
-![Which devices work with local HomeKit control. At home, Home Assistant talks to the Internet Bridge V3 or V3+ over HomeKit on your LAN, and the bridge reaches the Smart Thermostat V3 or V3+ and the Smart Radiator Thermostat. The Smart AC Control V3 or V3+ (its own HomeKit pairing is not supported yet), the Wireless Temperature Sensor and a Smart Thermostat V2 with a V2 bridge work only through the Tado cloud. Tado X is not supported.](docs/images/tado-ce-supported-devices.png)
+![Which devices work with local HomeKit control. At home, Home Assistant talks to the Internet Bridge V3 or V3+ over HomeKit on your LAN. HomeKit pairs with the bridge and each device is matched by its serial number. The Smart Thermostat V3 or V3+ and the Smart Radiator Thermostat (SRT or VA02) sit behind the bridge. The Smart AC Control V3 or V3+ (its own HomeKit pairing is not supported yet), the Wireless Temperature Sensor (not a HomeKit accessory) and a Smart Thermostat V2 with a V2 bridge (no HomeKit on V2 bridges) work only through the Tado cloud API, which counts against your daily quota. Tado X is not supported.](docs/images/tado-ce-supported-devices.png)
 
 | Device | Type | Support | HomeKit local control |
 | --- | --- | --- | --- |
@@ -94,7 +94,7 @@ Copy the `custom_components/tado_ce/` directory from this repository into your H
 ### 2. Add and authenticate
 
 1. **Settings → Devices & Services → Add Integration → Tado CE**
-2. Open the authorisation link shown (or visit the URL displayed and enter the code), authorise Home Assistant in your Tado account, and return.
+2. Open the sign-in link shown and approve the connection in your Tado account. The setup screen carries on by itself once Tado confirms, so there is nothing to press in Home Assistant.
 3. If your Tado account covers more than one home, pick which one to add. Each home becomes its own Home Assistant config entry.
 
 No SSH, no manual token extraction, no YAML.
@@ -112,7 +112,7 @@ If you have an Internet Bridge V3 or V3+, pair it directly with Tado CE:
 
 Tado CE drives the pairing itself, so don't add the bridge through Home Assistant's standard **HomeKit Device** integration first. The bridge allows only one HomeKit controller at a time, so an existing pairing blocks Tado CE.
 
-Temperature sensors will then show `data_source: homekit` when values arrive locally. The humidity sensor shows it when HomeKit fills in because Tado's humidity reading is missing. See [FEATURES_GUIDE.md](FEATURES_GUIDE.md#homekit-local-control) for details.
+Temperature sensors will then show `data_source: homekit` when values arrive locally. The humidity sensor shows it when HomeKit fills in because Tado's humidity reading is missing. With Show External Readings in Zone Sensors turned on and an external sensor set for the zone, both sensors say `data_source: external` instead. See [FEATURES_GUIDE.md](FEATURES_GUIDE.md#homekit-local-control) for details.
 
 ### 5. Configure
 
@@ -128,15 +128,15 @@ Full Home Assistant `climate.*`, `water_heater.*`, `sensor.*`, and `binary_senso
 
 ### HomeKit Local Control
 
-![Cloud and HomeKit paths compared. Over HomeKit, temperature is read in about 2 seconds on the LAN with no API quota, and target and mode writes on heating zones go over HomeKit. The cloud handles the exceptions. If the bridge is unreachable everything falls back to the cloud automatically, and if Tado's cloud is unreachable heating changes go to the room over HomeKit and are held until Tado answers.](docs/images/tado-ce-cloud-vs-homekit.png)
+![Where each value you see comes from, HomeKit or the Tado cloud. HomeKit comes first for the room temperature (a HomeKit reading under 5 minutes old, otherwise the cloud, and an external sensor beats both), for the target temperature (a HomeKit change newer than the last cloud fetch while the room is on, otherwise the cloud) and, for rooms heated only by radiator valves or a wall thermostat, for the on and off state (a switch-off shows at once, a switch-on waits for the next cloud poll). The cloud answers for humidity (HomeKit only when the cloud has no humidity value), for the HVAC mode and for the cloud-only data such as heating power, battery, schedules and overlays, hot water, presence, firmware and Smart AC Control V3+. The per-zone Reading source setting does nothing different for Automatic or HomeKit, and Cloud takes temperature, target and on and off from the cloud, except for a change held while the cloud is down. If the bridge is unreachable, temperature and on and off use the cloud. A HomeKit write is checked with the cloud about 90 seconds later, and cloud polls come no sooner than Cloud Data Refresh (30 minutes by default, 120 minutes at night by default).](docs/images/tado-ce-cloud-vs-homekit.png)
 
-With an Internet Bridge V3 or V3+ paired, Tado CE uses HomeKit for temperature reads, humidity reads, target-temperature writes, and HVAC-mode writes on heating zones. Two cases still go to the cloud. On the default Manual overlay mode, a temperature or heat-mode change to a zone that is off goes through the cloud, because a HomeKit setpoint only stores the number and doesn't turn the thermostat on. On heating zones, other overlay modes always use the cloud, since HomeKit writes don't carry their termination. The cloud API is used for features HomeKit doesn't expose (schedules, geofencing, the Tado app's calibration engine) and for everything Smart AC Control V3+ does. Those units are standalone WiFi accessories with their own HomeKit pairing, separate from the bridge, and Tado CE doesn't currently handle that pairing flow. While Tado's cloud isn't answering, a temperature, heat or off change on a heating zone with a working HomeKit link still goes through: it is sent over HomeKit and held, and Tado CE applies it to Tado when the cloud is back or drops it if someone changed the room after it (what it drops, what it sends anyway and the limits are in the [Features Guide](FEATURES_GUIDE.md#writes-while-tados-cloud-is-down)).
+With an Internet Bridge V3 or V3+ paired, Tado CE uses HomeKit for temperature reads, humidity reads, target-temperature writes, and HVAC-mode writes on heating zones. Two cases still go to the cloud. With Override behaviour on its default, Until you resume schedule, a temperature or heat-mode change to a zone that is off goes through the cloud, because a HomeKit setpoint only stores the number and doesn't turn the thermostat on. On heating zones, the other Override behaviour settings always use the cloud, since HomeKit writes don't carry their termination. The cloud API is used for features HomeKit doesn't expose (schedules, geofencing, the Tado app's calibration engine) and for everything Smart AC Control V3+ does. Those units are standalone WiFi accessories with their own HomeKit pairing, separate from the bridge, and Tado CE doesn't currently handle that pairing flow. While Tado's cloud isn't answering, a temperature, heat or off change on a heating zone with a working HomeKit link still goes through: it is sent over HomeKit and held, and Tado CE applies it to Tado when the cloud is back or drops it if someone changed the room after it (what it drops, what it sends anyway and the limits are in the [Features Guide](FEATURES_GUIDE.md#writes-while-tados-cloud-is-down)).
 
-If the bridge is factory-reset (which issues a new HomeKit identity), Tado CE raises a Home Assistant Repairs notification and stops retrying until you re-pair from Configure → Advanced Settings → HomeKit. A `data_source` attribute on each temperature sensor reports whether the current value came from HomeKit or cloud, and the HomeKit sensor tracks how many API calls local control has saved you. (One quiet-TRV edge case is covered under [Known Limitations](#known-limitations) below.)
+If the bridge is factory-reset (which issues a new HomeKit identity), Tado CE raises a Home Assistant Repairs notification and stops retrying until you re-pair from Configure → Advanced Settings → HomeKit. A `data_source` attribute on each temperature sensor reports whether the current value came from HomeKit, the cloud or an external sensor, and the HomeKit sensor tracks how many API calls local control has saved you. (One quiet-TRV edge case is covered under [Known Limitations](#known-limitations) below.)
 
 ### Smart Valve Control
 
-![Smart Valve Control compared with no compensation. Without it, the TRV on the radiator reads warm, so Tado thinks the room is already warm, closes the valve early and the room stays cooler than your target. Offset Sync, recommended, writes an offset to the TRV so Tado sees the real temperature from an external sensor and modulates the valve as normal. Valve Target, advanced, writes the setpoint it needs so the valve stays open until the room reaches your target; use it when Offset Sync is not enough. Valve Target steps aside for manual changes, carries on at the next schedule block and writes over HomeKit when available; Offset Sync writes its offset through the Tado cloud.](docs/images/tado-ce-smart-valve-control.png)
+![Smart Valve Control compared with no compensation. Without it, the TRV on the radiator reads warm, so Tado thinks the room is already warm, closes the valve early and the room stays cooler than your target. Offset Sync (recommended) works the offset out from your external sensor and the TRV reading, in steps of 1.0°C or the minimum change if that is larger, within -9.9 to +10°C, and writes it to each TRV through the Tado cloud at most once per 5 minutes, then reads it back. It holds off outside your day hours, until the TRV has a fresh reading, for 5 minutes after an offset set by hand, and while the cloud is backing off or the quota is low, and it resumes by itself. Valve Target (advanced) switches on when the sensor is 0.3°C below the target (your override, else the schedule), sets the valve target to the TRV reading plus the gap and never above 30°C, and writes it over HomeKit first with the cloud as the fallback at 1 write per 5 minutes per zone. It steps aside when you change the temperature in the Tado app or on the TRV, resumes at the next schedule block or when the override clears, and hands the room back to Tado through the cloud at the target plus 0.3°C.](docs/images/tado-ce-smart-valve-control.png)
 
 For rooms where the TRV reading differs from the actual room temperature (common with radiator TRVs, because of draughts, cold external walls or sensor placement), Tado CE can use an external temperature sensor to correct Tado's algorithm. Two modes:
 
@@ -147,13 +147,13 @@ Valve Target yields to manual changes (Tado app, physical TRV dial), resumes on 
 
 ### Weather Compensation
 
-For homes with an OpenTherm-compatible boiler, Tado CE can set the maximum flow temperature your boiler may use, based on outdoor temperature, in Tado's own Maximum flow temperature setting. Presets for standard radiators, low-temperature radiators and underfloor heating are included; custom slopes and an optional curved heating curve are supported. Boiler flow temperature is read directly from the bridge every 60 seconds, independent of your cloud polling interval, since the bridge API doesn't count against your Tado quota.
+For boilers that take a flow temperature limit from the thermostat (OpenTherm boilers do), Tado CE can set the maximum flow temperature your boiler may use, based on outdoor temperature, in Tado's own Maximum flow temperature setting. Presets for standard radiators, low-temperature radiators and underfloor heating are included; custom slopes and an optional curved heating curve are supported. Boiler flow temperature is read directly from the bridge every 60 seconds, independent of your cloud polling interval, since the bridge API doesn't count against your Tado quota.
 
 ### Smart Polling
 
-![Refresh rules per data type. Zone data follows the polling interval with a 5 minute floor, weather and presence run on their own slower schedules, zone and device details refresh normally at least an hour apart (4 hours on the 100-call plan), boiler flow is read from the bridge every 60 seconds and does not count against the quota. With HomeKit connected, readings that only come from the cloud refresh at the Cloud Data Refresh setting, 30 minutes by default, and wait up to 120 minutes at night.](docs/images/tado-ce-smart-polling.png)
+![Smart Polling at a glance, one row per kind of data. Zone temperature and humidity follow your polling interval, adaptive from 5 to 120 minutes or a custom interval of 1 to 1440 minutes, with a 5 minute floor. Weather has its own schedule, 30 minutes by default (15 to 120). Home presence and mobile device locations default to 5 minutes (1 to 60), and mobile locations ride the zone and device details refresh unless Frequent Mobile Sync is on. Zone and device details refresh about hourly, and every 4 hours when your daily limit is 200 or less. The boiler flow temperature is read from the Internet Bridge every 60 seconds and does not count against your quota. The quota tier (100, 1,000 or 20,000 calls a day) is detected automatically, and a bigger quota does not make polling faster, because the automatic floor is 5 minutes on every plan and only a custom interval goes faster. With HomeKit connected, the waits for weather, presence and mobile widen to your Cloud Data Refresh setting when that is slower (30 minutes by default), and at night the default gap is 120 minutes.](docs/images/tado-ce-smart-polling.png)
 
-Tado's per-home quota varies (100 / 1,000 / 20,000 calls per day depending on tier). Tado CE detects it, tracks remaining calls, and adapts its cadence automatically: quick polls during the day when activity matters, longer intervals overnight. The fastest it will poll on its own is every 5 minutes, the same on every plan. A bigger quota doesn't make it poll faster, because your room temperature doesn't change any faster just because Tado granted you more calls; polling faster would only spend calls re-reading the same numbers. If you genuinely want faster than 5 minutes, set a custom interval under **Configure → Advanced Settings → Polling, Delays & Defaults** and it's honoured as long as your quota can sustain it.
+Tado's per-home quota varies (100 / 1,000 / 20,000 calls per day depending on tier). Tado CE detects it, tracks remaining calls, and adapts its cadence automatically: quick polls during the day when activity matters, longer intervals overnight. The fastest it will poll on its own is every 5 minutes, the same on every plan. A bigger quota doesn't make it poll faster, because your room temperature doesn't change any faster just because Tado granted you more calls; polling faster would only spend calls re-reading the same numbers. If you do want faster than 5 minutes, set a custom interval under **Configure → Advanced Settings → Polling, Delays & Defaults** and it's honoured as long as your quota can sustain it.
 
 Weather, presence, and mobile device locations refresh on their own slower schedules (see the table above; the minimum waits are configurable in **Configure → Advanced Settings → Polling, Delays & Defaults**), so a fast polling interval doesn't drag slow-moving data along and burn calls re-fetching values that haven't moved.
 
@@ -163,7 +163,7 @@ That trade-off runs one way, worth knowing going in: a change you make from Home
 
 ### Actionable Insights
 
-Per-zone and home-wide insights that tell you *what's wrong and what to do about it*, rather than just surfacing raw metrics. Examples: low-quota warnings with a recommended configuration change, mould-risk and ventilation tips, and cold-room alerts.
+Per-zone and home-wide insights that tell you *what's wrong and what to do about it*, rather than just showing raw metrics. Examples: low-quota warnings with a recommended configuration change, mould-risk and ventilation tips, and cold-room alerts.
 
 Related insights in a zone are merged into one, so a single problem doesn't produce several near-identical entries.
 
@@ -220,7 +220,7 @@ These are how the integration or the underlying protocol works today, not bugs. 
 | A quiet TRV can hold a stale reading briefly | If a TRV drops off the bridge's radio while the bridge itself stays connected, its temperature can sit on the last reading for a few minutes before falling back to cloud. HomeKit has no "last heard from" signal that would let this integration catch it sooner. |
 | External sensors don't drive the valve | Binding an external sensor changes what the dashboard shows, not what the TRV heats to. Enable Smart Valve Control on that zone to have the TRV actually compensate. |
 | No TRV LED feedback on local writes | A HomeKit-routed temperature change updates the TRV silently, unlike a change made in the Tado app. Press the device's Identify button, or call `tado_ce.identify_device`, for a flash to confirm you're at the right one. |
-| Smart Valve Control is heating-only | AC zones aren't supported. Schedule resume through it is cloud-only, and valve targets are rounded to 0.1°C. See [Smart Valve Control](FEATURES_GUIDE.md#smart-valve-control). |
+| Smart Valve Control is heating-only | AC zones aren't supported in either mode. In Valve Target mode, schedule resume is cloud-only and valve targets are rounded to 0.1°C. See [Smart Valve Control](FEATURES_GUIDE.md#smart-valve-control). |
 | Offset Sync pauses if the TRV goes quiet for a long stretch | A zone left off for weeks or months can reach a point where its TRV stops reporting a fresh reading at all. Offset Sync pauses corrections rather than compute against a stale number, and resumes automatically once the TRV reports something different. See [Smart Valve Control](FEATURES_GUIDE.md#smart-valve-control). |
 
 ---
@@ -302,7 +302,7 @@ For issues not covered here, check **Settings → System → Logs** (filter by `
 
 ## Uninstall
 
-1. **Settings → Devices & Services → Tado CE → ⋮ → Delete**. If it was your last Tado CE entry, Home Assistant asks whether to uninstall Tado CE as well.
+1. **Settings → Devices & Services → Tado CE → ⋮ → Delete**. This also deletes what Tado CE saved for that home (unless another entry still uses the same home), so adding it again starts empty. If it was your last Tado CE entry, Home Assistant asks whether to uninstall Tado CE as well.
 2. Otherwise open Tado CE in **Settings → Marketplace**, select **⋮ → Uninstall** and confirm. For a manual install, delete the `config/custom_components/tado_ce/` directory instead.
 3. Restart Home Assistant if it asks you to.
 

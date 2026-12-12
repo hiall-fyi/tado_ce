@@ -1,15 +1,4 @@
-"""Tado CE data loader: per-home HA Store persistence with in-memory cache.
-
-Manages two categories of persistent data via HA Store:
-
-- **API data** (immediate save): written on every API response. Uses `Store.async_save()`.
-- **Auxiliary data** (debounced save): per-feature state. Uses `Store.async_delay_save()`;
-  HA flushes pending writes on `EVENT_HOMEASSISTANT_FINAL_WRITE`.
-
-`HeatingCycleStorage`, `InsightHistoryTracker`, `StateRestoreManager`, and `APICallTracker`
-keep their own Store instances for data-format migration, dirty-flag tracking, or
-domain-specific load/save logic.
-"""
+"""Per-home HA Store persistence with an in-memory cache, saved at once for API data and debounced for auxiliary data."""
 
 from __future__ import annotations
 
@@ -40,11 +29,8 @@ _CACHE_MISSING = object()
 _CACHE_DIRTY = object()
 """Sentinel marking a cache entry as stale; treated like missing on read but signals 'refetch'."""
 
-# Store configuration: name -> save_delay_seconds
-# delay=0 means immediate save (async_save), used for API data.
-# delay>0 means debounced save (async_delay_save), used for auxiliary data.
+# Store name to save delay in seconds: 0 is API data saved at once, above 0 is auxiliary data saved debounced.
 _ALL_STORES: dict[str, int] = {
-    # API Data: immediate save (written on every API response)
     "zones": 0,
     "config": 0,
     "home_state": 0,
@@ -60,7 +46,6 @@ _ALL_STORES: dict[str, int] = {
     "heating_circuits": 0,
     "heating_circuit_control": 0,
     "early_start": 0,
-    # Auxiliary Data: debounced save
     "wc_state": 10,
     "bridge_health": 10,
     "outdoor_temp_history": 10,
@@ -78,21 +63,48 @@ _ALL_STORES: dict[str, int] = {
 
 STORE_VERSION = 1
 
+# Stores that modules outside the loader keep for the same home.
+DIRECT_STORE_NAMES: tuple[str, ...] = (
+    "homekit_device_map",
+    "insight_history",
+    "state_restore",
+    "heating_cycles",
+    "homekit_pairing",
+    "api_call_tracker",
+)
+# Older versions wrote these and no code reads them now; removal still deletes them.
+LEGACY_STORE_NAMES: tuple[str, ...] = ("ac_capabilities", "ac_capabilities_fp", "window_detection")
+ALL_STORE_NAMES: tuple[str, ...] = (*_ALL_STORES, *DIRECT_STORE_NAMES, *LEGACY_STORE_NAMES)
+
+
+def make_store(hass: HomeAssistant, home_id: str, name: str, version: int) -> Store[Any]:
+    """Build the HA Store for one named per-home key, the one place a store key is formed."""
+    key = f"tado_ce/{name}_{home_id}"
+    if name == "write_timing":
+        return _RedactedKeyStore(hass, version, key, f"tado_ce/{name}_REDACTED")
+    return Store(hass, version, key)
+
+
+async def async_remove_home_stores(hass: HomeAssistant, home_id: str) -> None:
+    """Delete every store file of one home, trying all of them and raising the first OSError afterwards."""
+    first_error: OSError | None = None
+    for name in ALL_STORE_NAMES:
+        try:
+            await make_store(hass, home_id, name, STORE_VERSION).async_remove()
+        except Exception as err:
+            # Broad on purpose: one store that cannot be deleted must not stop the rest; the first OSError is raised below.
+            _LOGGER.warning("Data Loader: could not delete the %r store on removal (%s)", name, type(err).__name__)
+            if first_error is None and isinstance(err, OSError):
+                first_error = err
+    if first_error is not None:
+        raise first_error
+
 
 
 class DataLoader:
-    """One-per-config-entry HA Store persistence with a home-id-scoped cache.
-
-    Usage::
-
-        loader = DataLoader(home_id="12345", hass=hass)
-        await loader.async_load_all_to_cache()
-        zones = loader.get_cached("zones")
-        wc = await loader.async_load_wc_state()
-    """
+    """One-per-config-entry HA Store persistence with a home-id-scoped cache."""
 
     def __init__(self, home_id: str, hass: HomeAssistant | None = None) -> None:
-        """Initialise the loader bound to one Tado home."""
         self._home_id = home_id
         self._cache: dict[str, Any] = {}
         self._stores: dict[str, Store[dict[str, Any] | list[Any]]] = {}
@@ -100,20 +112,13 @@ class DataLoader:
             self._init_stores(hass)
 
     def _init_stores(self, hass: HomeAssistant) -> None:
-        """Create one HA Store instance per managed key."""
         for name in _ALL_STORES:
-            key = f"tado_ce/{name}_{self._home_id}"
-            if name == "write_timing":
-                self._stores[name] = _RedactedKeyStore(hass, STORE_VERSION, key, f"tado_ce/{name}_REDACTED")
-            else:
-                self._stores[name] = Store(hass, STORE_VERSION, key)
+            self._stores[name] = make_store(hass, self._home_id, name, STORE_VERSION)
 
     @property
     def home_id(self) -> str:
         """Return the Tado home ID this loader is scoped to."""
         return self._home_id
-
-    # --- Cache API ---
 
     def update_cache(self, base_name: str, data: dict[str, Any] | list[Any]) -> None:
         """Update the in-memory cache entry without touching the Store."""
@@ -129,8 +134,6 @@ class DataLoader:
     def mark_cache_dirty(self, base_name: str) -> None:
         """Mark a cache entry as needing refetch on the next read."""
         self._cache[base_name] = _CACHE_DIRTY
-
-    # --- API Data Store Operations ---
 
     async def async_update_store(self, name: str, data: dict[str, Any] | list[Any]) -> None:
         """Save API data to Store immediately and update the cache."""
@@ -178,17 +181,10 @@ class DataLoader:
         return live
 
     async def async_flush_pending_saves(self) -> None:
-        """Drain debounced writes before teardown.
-
-        HA's FINAL_WRITE flushes delayed saves on shutdown but not on a
-        config-entry reload, so call this on unload to avoid losing a value
-        queued just before a reload.
-        """
+        """Drain debounced writes on unload, because HA's final write runs at shutdown but not on a config-entry reload."""
         for name, store in self._stores.items():
             try:
-                # HA-internal, untyped: what FINAL_WRITE itself calls to drain a
-                # pending delayed save. No public flush API exists; no-ops when
-                # nothing is pending.
+                # HA-internal call that FINAL_WRITE itself makes to drain a pending delayed save; there is no public flush API.
                 await store._async_handle_write_data()  # type: ignore[no-untyped-call]  # noqa: SLF001
             except Exception:
                 # One store's write failure must not block the rest.
@@ -198,12 +194,7 @@ class DataLoader:
                 )
 
     async def async_load_all_to_cache(self) -> None:
-        """Populate the cache with every API-data store on cold start.
-
-        Reads each store once and caches a negative sentinel when it
-        comes back empty, so later reads know the difference between
-        "not loaded yet" and "nothing stored".
-        """
+        """Populate the cache with every API-data store, caching a negative sentinel for an empty one."""
         api_store_names = [name for name, delay in _ALL_STORES.items() if delay == 0]
         for name in api_store_names:
             store = self._stores.get(name)
@@ -225,11 +216,6 @@ class DataLoader:
             if data is not None:
                 _LOGGER.debug("Data Loader: loaded %r (type=%s)", name, type(data).__name__)
             self._cache[name] = data if data is not None else _CACHE_MISSING
-
-    # --- Backward-compatible sync cache reads ---
-    # Thin wrappers preserved for callers written before
-    # async_load_all_to_cache existed; they read straight from the
-    # in-memory cache, so they are sync.
 
     def load_zones_file(self) -> dict[str, Any] | None:
         """Return cached zone states, or None if unloaded."""
@@ -261,16 +247,12 @@ class DataLoader:
         """Return cached schedule data for every zone, or None if unloaded."""
         return self.get_cached("schedules")  # type: ignore[return-value]
 
-    # === Convenience methods ===
-
     def get_zone_schedule(self, zone_id: str) -> dict[str, Any] | None:
         """Return the cached schedule for one zone, or None when unavailable."""
         schedules = self.load_schedules_file()
         if schedules:
             return schedules.get(zone_id)
         return None
-
-    # === Auxiliary Data: Store-backed with debounced writes ===
 
     async def async_load_auxiliary(self, name: str) -> dict[str, Any] | list[Any] | None:
         """Load one auxiliary value from Store."""
@@ -307,7 +289,14 @@ class DataLoader:
         if store is not None:
             await store.async_remove()
 
-    # === Overlay mode (per-home, Store-backed) ===
+    async def async_remove_all_stores(self) -> None:
+        """Cancel the saves queued on this loader's own store objects and delete their files."""
+        for name, store in self._stores.items():
+            try:
+                await store.async_remove()
+            except Exception as err:
+                # The fresh delete after this one raises the failure for Home Assistant to log; go on with the rest.
+                _LOGGER.warning("Data Loader: could not remove the live %r store (%s)", name, type(err).__name__)
 
     async def async_load_overlay_mode(self) -> str:
         """Return the configured overlay mode, falling back to the default."""
@@ -324,8 +313,7 @@ class DataLoader:
                 return OVERLAY_MODE_DEFAULT
             mode = data.get("overlay_mode", OVERLAY_MODE_DEFAULT)
             if mode == "NEXT_TIME_BLOCK":
-                # Legacy value the v2 endpoint rejects; coerce to its
-                # equivalent, "until next automatic change".
+                # Legacy value the v2 endpoint rejects, mapped to TADO_MODE (until next automatic change).
                 mode = "TADO_MODE"
             if mode not in ("TADO_MODE", "TIMER", "MANUAL"):
                 _LOGGER.warning(
@@ -355,8 +343,6 @@ class DataLoader:
         _LOGGER.debug("Data Loader: queued overlay mode save (%s)", mode)
         return True
 
-    # === Timer duration (per-home, Store-backed) ===
-
     async def async_load_timer_duration(self) -> int:
         """Return the saved timer duration in minutes, or the default on error."""
         try:
@@ -385,8 +371,6 @@ class DataLoader:
         self.save_auxiliary("timer_duration", {"timer_duration": duration})
         _LOGGER.debug("Data Loader: queued timer duration save (%d minutes)", duration)
         return True
-
-    # === Outdoor temperature history (Store-backed) ===
 
     async def async_load_outdoor_temp_history(self) -> list[Any]:
         """Return the cached outdoor-temperature ring buffer (most recent last)."""
@@ -418,8 +402,6 @@ class DataLoader:
         self.save_auxiliary("outdoor_temp_history", data)
         return True
 
-    # === Weather Compensation State (Store-backed) ===
-
     async def async_load_wc_state(self) -> dict[str, Any] | None:
         """Return the persisted weather-compensation state, or None when missing."""
         try:
@@ -439,8 +421,6 @@ class DataLoader:
         """Persist the weather-compensation state."""
         self.save_auxiliary("wc_state", data)
         return True
-
-    # === Bridge Health State (Store-backed) ===
 
     async def async_load_bridge_health(self) -> dict[str, Any] | None:
         """Return the persisted bridge-health state, or None when missing."""
@@ -462,8 +442,6 @@ class DataLoader:
         self.save_auxiliary("bridge_health", data)
         return True
 
-    # === HomeKit Savings Counters (Store-backed) ===
-
     async def async_load_homekit_savings(self) -> dict[str, Any] | None:
         """Return the persisted HomeKit API-savings counters, or None when missing."""
         try:
@@ -484,14 +462,12 @@ class DataLoader:
         self.save_auxiliary("homekit_savings", data)
         return True
 
-    # === Write ledger owed entries (Store-backed) ===
-
     async def async_load_write_ledger(self) -> dict[str, Any] | None:
         """Return the persisted owed entries, or None when missing, unreadable or written by a newer version."""
         try:
             data = await self.async_load_auxiliary("write_ledger")
         except (HomeAssistantError, OSError, NotImplementedError) as e:
-            # NotImplementedError is what Store raises for a newer stored version; the file is then ignored.
+            # NotImplementedError is what Store raises for a stored version it cannot migrate, such as a newer one; the file is then ignored.
             _LOGGER.warning(
                 "Data Loader: could not load the held-change store (%s), "
                 "starting with none kept",
@@ -512,7 +488,6 @@ class _RedactedKeyStore(Store[dict[str, Any] | list[Any]]):
     """Store whose file name keeps the real key but whose written JSON carries a fixed key."""
 
     def __init__(self, hass: HomeAssistant, version: int, key: str, posted_key: str) -> None:
-        """Remember the key to write into the file."""
         self._posted_key = posted_key
         super().__init__(hass, version, key)
 

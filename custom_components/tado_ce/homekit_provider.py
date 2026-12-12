@@ -46,8 +46,7 @@ _AccessoryKey = tuple[int, int]
 _CacheEntry = tuple[Any, datetime | None, datetime]
 _NO_KEY: _AccessoryKey = (-1, -1)
 
-# HAP RESOURCE_NOT_EXIST: a subscribed characteristic iid no longer resolves,
-# the signature of a stale iid cache after a bridge config-number bump.
+# HAP RESOURCE_NOT_EXIST: a subscribed iid no longer resolves, the sign of a stale iid cache after a bridge config-number bump.
 _HAP_RESOURCE_NOT_EXIST = -70409
 _NO_READ_ERROR = object()
 _READ_ERROR_WARN_SECONDS: Final = 3600
@@ -61,8 +60,7 @@ _CHAR_LABELS: Final = {
     CHAR_TARGET_HEATING_STATE: "target heating state",
 }
 
-# aiohomekit fires an EMPTY event dict on every (re)connect. 5 of those
-# inside 60s means it is spinning reconnects, not settling after one.
+# aiohomekit fires an empty event dict on every (re)connect, so 5 of them inside 60s means it is spinning reconnects.
 _SPIN_PULSE_THRESHOLD = 5
 _SPIN_PULSE_WINDOW_SECONDS = 60
 
@@ -80,7 +78,7 @@ class PutOutcome(StrEnum):
 
 
 def _outcome_for_error(err: Exception) -> PutOutcome:
-    """Classify a put that raised; a 4xx answer is a definite refusal though aiohomekit files it under the disconnect errors."""
+    """Classify a put that raised; an HTTP error answer is a definite refusal though aiohomekit files it under the disconnect errors."""
     if isinstance(err, HttpErrorResponse) or not isinstance(err, HOMEKIT_UNKNOWN_OUTCOME_ERRORS):
         return PutOutcome.REFUSED
     return PutOutcome.AMBIGUOUS
@@ -91,12 +89,6 @@ def _find_char_iid(
     aid: int,
     char_type: str,
 ) -> int | None:
-    """Return the characteristic iid for `(aid, char_type)`, or None when absent.
-
-    aiohomekit normalises type UUIDs to the full UUID form, so we
-    strip the suffix and compare as ints to handle leading-zero
-    variants (e.g. "0F" vs "F").
-    """
     for acc in accessories:
         if acc.get("aid") != aid:
             continue
@@ -117,15 +109,7 @@ def _find_char_iid(
 
 
 class HomeKitLocalProvider:
-    """Push-driven cache + write path against a paired Tado HomeKit bridge.
-
-    Read-side: maintains a `(value, last_changed_at, last_observed_at)`
-    tuple per `(zone_id, char_type, accessory)` and folds them into one
-    zone value on read, so the state reconciler can distinguish "value
-    hasn't changed" from "we haven't seen a fresh sample". Write-side: temperature and HVAC mode go via
-    `pairing.put_characteristics` with a strict timeout so a stalled
-    bridge doesn't hang the user's set-temperature service call.
-    """
+    """Push-driven cache and write path against a paired Tado HomeKit bridge."""
 
     def __init__(self, client: HomeKitClient, hass: HomeAssistant, home_id: str) -> None:
         """Initialise the provider, ready to subscribe once HomeKit is connected."""
@@ -181,19 +165,16 @@ class HomeKitLocalProvider:
         if prev is None:
             changed_at = None if from_poll else now
         elif prev[0] == value:
-            # Same value: keep last_changed_at, advance last_observed_at only.
             changed_at = prev[1]
         else:
             changed_at = now
         entries[accessory_key] = (value, changed_at, now)
 
     def _entry(self, zone_id: str, char_type: str, key: _AccessoryKey) -> _CacheEntry | None:
-        """Return one accessory's cached entry, or None when it has none yet."""
         return self._cache.get(zone_id, {}).get(char_type, {}).get(key)
 
     @staticmethod
     def _latest_changes(entries: dict[_AccessoryKey | None, _CacheEntry]) -> list[_CacheEntry]:
-        """Return the entries that share the newest genuine change time."""
         changed = [entry for entry in entries.values() if entry[1] is not None]
         if not changed:
             return []
@@ -202,18 +183,15 @@ class HomeKitLocalProvider:
 
     @staticmethod
     def _all_agree(entries: list[_CacheEntry]) -> bool:
-        """Return True when every entry holds the same value."""
         return all(entry[0] == entries[0][0] for entry in entries)
 
     def _zone_value(
         self, zone_id: str, char_type: str,
     ) -> tuple[Any, datetime | None, datetime | None]:
-        """Fold the per-accessory entries into the zone's `(value, changed, observed)`."""
         entries = self._cache.get(zone_id, {}).get(char_type)
         if not entries:
             return None, None, None
         if char_type != CHAR_TARGET_TEMPERATURE:
-            # Latest sample wins; equal sample times fall to the greatest accessory key.
             return max(
                 entries.items(),
                 key=lambda item: (item[1][2], item[0] if item[0] is not None else _NO_KEY),
@@ -231,7 +209,6 @@ class HomeKitLocalProvider:
         return None, None, observed
 
     def _note_target_ambiguity(self, zone_id: str) -> None:
-        """Log once when the zone's newest target changes start to disagree."""
         candidates = self._latest_changes(self._cache.get(zone_id, {}).get(CHAR_TARGET_TEMPERATURE, {}))
         if candidates and not self._all_agree(candidates):
             if zone_id not in self._ambiguous_zones:
@@ -244,7 +221,6 @@ class HomeKitLocalProvider:
             self._ambiguous_zones.discard(zone_id)
 
     def _prune_cache(self, event_map: dict[_AccessoryKey, tuple[str, str]]) -> None:
-        """Drop entries whose accessory is no longer mapped to the same zone and characteristic."""
         for zone_id in list(self._cache):
             chars = self._cache[zone_id]
             for char_type in list(chars):
@@ -297,7 +273,6 @@ class HomeKitLocalProvider:
         return power, max(changes) if changes else None, max(entry[2] for entry in present)
 
     def _next_burst_position(self) -> int:
-        """Return this put's place in the chain of puts each within the burst gap of the previous one."""
         now = time.monotonic()
         in_chain = self._last_put_at is not None and now - self._last_put_at <= HOMEKIT_BURST_GAP_SECONDS
         self._last_put_position = self._last_put_position + 1 if in_chain else 1
@@ -305,7 +280,6 @@ class HomeKitLocalProvider:
         return self._last_put_position
 
     def _report_rejection(self, zone_id: str, result: dict[Any, Any], position: int) -> None:
-        """Tell the listener the status of every rejected characteristic in a put result."""
         if self.put_rejection_listener is None:
             return
         for entry in result.values():
@@ -374,6 +348,7 @@ class HomeKitLocalProvider:
             )
             return PutOutcome.AMBIGUOUS
         except Exception as err:
+            # Broad on purpose: the HomeKit write is optional, any failure falls back to the cloud write.
             _LOGGER.debug(
                 "HomeKit: zone %s target-temperature write raised an "
                 "exception, falling back to cloud write",
@@ -431,6 +406,7 @@ class HomeKitLocalProvider:
             )
             return PutOutcome.AMBIGUOUS
         except Exception as err:
+            # Broad on purpose: the HomeKit write is optional, any failure falls back to the cloud write.
             _LOGGER.debug(
                 "HomeKit: zone %s HVAC-mode write raised an exception, "
                 "falling back to cloud write",
@@ -439,7 +415,6 @@ class HomeKitLocalProvider:
             return _outcome_for_error(err)
 
     def _find_aid_for_serial(self, serial: str) -> int | None:
-        """Return the accessory aid whose serial-number characteristic matches `serial`."""
         for acc in self._accessories:
             for svc in acc.get("services", []):
                 for char in svc.get("characteristics", []):
@@ -454,12 +429,7 @@ class HomeKitLocalProvider:
         return None
 
     async def async_identify(self, serial: str) -> bool:
-        """Flash a device's LED locally via its HomeKit Identify characteristic.
-
-        Returns False (so the caller can fall back to the cloud identify call)
-        when the serial isn't mapped, the accessory has no Identify
-        characteristic, or the write times out / errors.
-        """
+        """Flash a device's LED via its HomeKit Identify characteristic; False tells the caller to fall back to the cloud call."""
         if not self._client.is_connected or not self._client.pairing:
             return False
 
@@ -497,6 +467,7 @@ class HomeKitLocalProvider:
             )
             return False
         except Exception:
+            # Broad on purpose: the HomeKit identify is optional, any failure falls back to the cloud identify.
             _LOGGER.debug(
                 "HomeKit: identify write for %s raised an exception, "
                 "falling back to cloud identify", mask_serial(serial), exc_info=True,
@@ -549,7 +520,6 @@ class HomeKitLocalProvider:
     def _log_rejected_subscriptions(
         self, result: Any, event_map: dict[tuple[int, int], tuple[str, str]],
     ) -> None:
-        """Log once per characteristic and status when the bridge refuses to push it."""
         # aiohomekit returns {} on success and None when push is unsupported; only rejected rows carry a status.
         if not isinstance(result, dict):
             return
@@ -569,7 +539,6 @@ class HomeKitLocalProvider:
             )
 
     def _subscribe_superseded(self, generation: int) -> bool:
-        """Return True when the subscribe that read `generation` must stop: unsubscribed since, or the client is closing."""
         return self._unsubscribe_count != generation or self._client.is_closing
 
     async def async_subscribe_events(self) -> None:
@@ -591,13 +560,7 @@ class HomeKitLocalProvider:
                     return
 
             if not self._accessories:
-                # `async_list_accessories` swallows every bridge error and
-                # returns [], so an empty list here means the bridge did not
-                # answer, a transient condition and exactly the one a
-                # config-number bump creates (the bridge is reconfiguring).
-                # Keep the live event map and poll loop so the stale-iid
-                # counter can still drive recovery, and escalate the way the
-                # subscribe-failure branch does.
+                # async_list_accessories swallows bridge errors and returns [], so empty means no answer; keep the live map so stale-iid recovery still runs.
                 _LOGGER.warning(
                     "HomeKit: bridge listed no accessories, keeping the "
                     "current local device map and triggering a reconnect, "
@@ -607,9 +570,7 @@ class HomeKitLocalProvider:
                 return
 
             subscribe_chars: list[tuple[int, int]] = []
-            # Build into a local map and commit it only once the bridge has
-            # accepted the subscription: a rebuild that fails partway must not
-            # leave the poll loop and the event handler reading an emptied map.
+            # Commit the map only once the bridge accepts the subscription, so a failed rebuild never leaves readers on an emptied map.
             event_map: dict[tuple[int, int], tuple[str, str]] = {}
             char_types = (
                 CHAR_CURRENT_TEMPERATURE,
@@ -628,9 +589,7 @@ class HomeKitLocalProvider:
                             event_map[(aid, iid)] = (zone_id, char_type)
 
             if not subscribe_chars:
-                # The bridge answered but exposes none of the tracked
-                # characteristics. Unlike the empty-accessories case this is
-                # persistent, so a reconnect could not change the outcome.
+                # The bridge answered but exposes none of the tracked characteristics, which is persistent, so a reconnect would not help.
                 if self._client.zone_aid_map:
                     if not self._no_mapped_accessory_warned:
                         self._no_mapped_accessory_warned = True
@@ -653,12 +612,7 @@ class HomeKitLocalProvider:
             except Exception:
                 if self._subscribe_superseded(generation):
                     return
-                # A bridge that drops between connect and subscribe must not
-                # propagate to the caller (setup, poll-retry, or reconnect
-                # callback) and crash it. Self-protect like the other
-                # bridge-touching methods: reconnect (its callback re-subscribes)
-                # and return. Broad catch is deliberate; exc_info keeps a real
-                # bug visible.
+                # Broad on purpose: a bridge that drops between connect and subscribe must not crash the caller, so reconnect (its callback re-subscribes); exc_info keeps a real bug visible.
                 _LOGGER.warning(
                     "HomeKit: subscribing to bridge events failed, triggering a "
                     "reconnect, local control will recover once the bridge is "
@@ -670,14 +624,10 @@ class HomeKitLocalProvider:
 
             if self._subscribe_superseded(generation):
                 return
-            # The bridge accepted the subscription, so the rebuilt map is now
-            # the live one.
             self._event_map = event_map
             self._log_rejected_subscriptions(subscribe_result, event_map)
             self._prune_cache(event_map)
-            # Tear down the previous dispatcher on reconnect; without
-            # this, every reconnect leaks a live callback and each
-            # bridge event triggers N duplicate state updates.
+            # Without tearing down the previous dispatcher, every reconnect leaks a live callback and each event repeats N times.
             if self._unsub_dispatcher is not None:
                 self._unsub_dispatcher()
                 self._unsub_dispatcher = None
@@ -690,8 +640,6 @@ class HomeKitLocalProvider:
                 len(self._client.zone_aid_map),
             )
 
-            # Start the periodic cache refresh so stable readings still
-            # advance `last_observed_at`.
             old, self._cache_refresh_task = self._cache_refresh_task, None
             if old is not None:
                 old.cancel()
@@ -702,7 +650,6 @@ class HomeKitLocalProvider:
             self._start_cache_refresh_task()
 
     def _start_cache_refresh_task(self) -> None:
-        """Create the periodic read task with a done-callback that restarts it."""
         # eager_start=False keeps the first step on the next loop iteration, as asyncio.create_task does.
         self._cache_refresh_task = self._hass.async_create_background_task(
             self._periodic_cache_refresh(),
@@ -712,8 +659,6 @@ class HomeKitLocalProvider:
         self._cache_refresh_task.add_done_callback(self._on_cache_refresh_task_done)
 
     def _on_cache_refresh_task_done(self, task: asyncio.Task[None]) -> None:
-        """Restart the read loop when it ends while still subscribed and current."""
-        # A cancelled, superseded or unsubscribed task ended on purpose.
         if task.cancelled() or task is not self._cache_refresh_task or self._unsub_dispatcher is None:
             return
         error = task.exception()
@@ -745,7 +690,6 @@ class HomeKitLocalProvider:
             value = data.get("value")
             if value is not None:
                 if char_type == CHAR_CURRENT_HEATING_STATE:
-                    # Log-only: the heating state feeds no cache, signal or entity.
                     _LOGGER.debug(
                         "HomeKit: zone %s accessory %d heating state %s (event push, not cached)",
                         zone_id, key[0], value,
@@ -774,11 +718,6 @@ class HomeKitLocalProvider:
             async_dispatcher_send(self._hass, signal, zone_id)
 
     def _record_reconnect_pulse(self) -> None:
-        """Record a connect pulse and trigger spin recovery once the threshold trips.
-
-        An EMPTY_EVENT pulse means the connection just (re)established. Several in a
-        short window means aiohomekit is spinning, not reconnecting once.
-        """
         now = time.monotonic()
         self._reconnect_pulse_times.append(now)
         _LOGGER.debug(
@@ -793,7 +732,6 @@ class HomeKitLocalProvider:
             self._client.async_schedule_spin_recovery()
 
     async def _periodic_cache_refresh(self) -> None:
-        """Poll the subscribed characteristics each round so stable values stay fresh, and reconnect after repeated failed rounds."""
         consecutive_failures = 0
         first_refresh = True
         while True:
@@ -916,12 +854,10 @@ class HomeKitLocalProvider:
                 consecutive_failures = await self._async_reconnect_after_failures(consecutive_failures)
 
     def _loop_failure_threshold(self) -> int:
-        """Failed rounds that trigger the next loop reconnect: doubles per reconnect, capped near one hour of rounds."""
         most = max(CACHE_REFRESH_FAILURE_THRESHOLD, int(HOMEKIT_LOOP_RECONNECT_MIN_GAP_SECONDS // HOMEKIT_CACHE_REFRESH_SECONDS))
         return min(CACHE_REFRESH_FAILURE_THRESHOLD << min(self._loop_backoff_level, 16), most)
 
     async def _async_reconnect_after_failures(self, consecutive_failures: int) -> int:
-        """Reconnect when the streak reaches the back-off threshold; return the streak to keep."""
         if consecutive_failures < self._loop_failure_threshold():
             return consecutive_failures
         # The first reconnect of a streak keeps the catch-up fetch (this arm is the only outage detector); repeats wait twice as long and skip it.

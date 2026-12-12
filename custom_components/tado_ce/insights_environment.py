@@ -23,7 +23,6 @@ def _mold_critical_recommendation(
     current_temp: float | None,
     target_temp: float | None,
 ) -> str:
-    """Build mold risk recommendation for Critical level."""
     transition = "Critical\u2192High"
     actions: list[str] = []
     if humidity and humidity > MOLD_HUMIDITY_CRITICAL:
@@ -52,7 +51,6 @@ def _mold_high_recommendation(
     current_temp: float | None,
     target_temp: float | None,
 ) -> str:
-    """Build mold risk recommendation for High level."""
     transition = "High\u2192Medium"
     if humidity and humidity > MOLD_HUMIDITY_HIGH:
         delta_h = round(humidity - 55)
@@ -82,7 +80,6 @@ def _mold_medium_recommendation(
     humidity: float | None,
     margin: float | None,
 ) -> str:
-    """Build mold risk recommendation for Medium level."""
     transition = "Medium\u2192Low"
     if humidity and humidity > MOLD_HUMIDITY_MEDIUM:
         delta_h = round(humidity - 55)
@@ -132,7 +129,6 @@ def _comfort_cold_recommendation(
     hvac_mode: str | None,
     hvac_action: str | None,
 ) -> str:
-    """Build comfort recommendation for cold states."""
     if current_temp is not None and target_temp is not None:
         diff = round(target_temp - current_temp, 1)
         if diff > 0:
@@ -170,7 +166,6 @@ def _comfort_hot_recommendation(
     heat_risk_level: str | None,
     is_cooling_zone: bool = False,
 ) -> str:
-    """Build comfort recommendation for hot states."""
     hi_suffix = ""
     if heat_index is not None and heat_risk_level is not None and heat_risk_level != "None":
         hi_suffix = f" (feels like {heat_index:.1f}°C, {heat_risk_level})"

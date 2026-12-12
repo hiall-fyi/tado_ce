@@ -1,11 +1,4 @@
-"""Tado CE select platform: Presence Mode, Overlay Mode, Timer Duration.
-
-Three home-level select entities. Presence Mode talks to the
-cloud (1 API call per change, with optimistic update + rollback);
-Overlay Mode and Timer Duration are local-only: they shape how
-*future* manual writes are sent but don't themselves hit the
-cloud.
-"""
+"""Tado CE select platform: presence mode, overlay mode, timer duration and heating circuit."""
 
 from __future__ import annotations
 
@@ -33,7 +26,7 @@ from .device_manager import get_hub_device_info, get_zone_device_info
 from .entity_registry import ENTITY_REGISTRY, get_entity_category
 from .error_dispatch import dispatch_to_service_call
 from .exceptions import TadoAuthError, TadoBlockedError, TadoRateLimitError
-from .helpers import async_trigger_immediate_refresh
+from .helpers import async_trigger_immediate_refresh, resolve_home_presence
 from .optimistic_helpers import (
     OptimisticUpdateResult,
     clear_optimistic_state,
@@ -41,6 +34,7 @@ from .optimistic_helpers import (
     set_optimistic_fields,
 )
 from .ratelimit import async_check_bootstrap_reserve_or_raise as _check_bootstrap_reserve_or_raise
+from .zone_entity_adder import start_zone_entity_adder
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -50,6 +44,38 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 1
+
+
+def _build_circuit_selects(
+    coordinator: TadoDataUpdateCoordinator, zones_info: list[Any] | None, zone_ids: frozenset[str] | None,
+) -> list[SelectEntity]:
+    selects: list[SelectEntity] = []
+    for zone in zones_info or []:
+        if zone.get("type") != "HEATING" or (zone_ids is not None and str(zone.get("id")) not in zone_ids):
+            continue
+        selects.append(
+            TadoHeatingCircuitSelect(
+                coordinator,
+                str(zone.get("id")),
+                zone.get("name", f"Zone {zone.get('id')}"),
+                zone.get("type"),
+                coordinator.home_id,
+            ),
+        )
+    return selects
+
+
+async def _build_room_circuit_selects(
+    hass: HomeAssistant, coordinator: TadoDataUpdateCoordinator, zone_ids: frozenset[str] | None,
+) -> list[SelectEntity]:
+    # Opt-in, and only when the home reports at least one boiler circuit.
+    config_manager = coordinator.config_manager
+    if config_manager is None or not config_manager.get_heating_circuit_enabled():
+        return []
+    if not ((coordinator.data or {}).get("heating_circuits") or {}).get("circuits"):
+        return []
+    zones_info = await hass.async_add_executor_job(coordinator.data_loader.load_zones_info_file)
+    return _build_circuit_selects(coordinator, zones_info, zone_ids)
 
 
 async def async_setup_entry(
@@ -68,28 +94,11 @@ async def async_setup_entry(
         TadoTimerDurationSelect(coordinator, home_id),
     ]
 
-    # Per-zone heating-circuit select: opt-in, and only when the home actually
-    # has a boiler circuit to assign (single-circuit homes still get it for the
-    # residual-heat "No heating circuit" option).
-    config_manager = coordinator.config_manager
-    if config_manager is not None and config_manager.get_heating_circuit_enabled():
-        circuits = ((coordinator.data or {}).get("heating_circuits") or {}).get("circuits") or []
-        if circuits:
-            zones_info = await hass.async_add_executor_job(
-                coordinator.data_loader.load_zones_info_file,
-            )
-            for zone in zones_info or []:
-                if zone.get("type") != "HEATING":
-                    continue
-                entities.append(
-                    TadoHeatingCircuitSelect(
-                        coordinator,
-                        str(zone.get("id")),
-                        zone.get("name", f"Zone {zone.get('id')}"),
-                        zone.get("type"),
-                        home_id,
-                    ),
-                )
+    entities.extend(await _build_room_circuit_selects(hass, coordinator, None))
+
+    start_zone_entity_adder(
+        hass, entry, coordinator, async_add_entities, lambda ids: _build_room_circuit_selects(hass, coordinator, ids), "Select", entities,
+    )
 
     if entities:
         async_add_entities(entities, True)
@@ -100,12 +109,7 @@ async def async_setup_entry(
 
 
 class TadoPresenceModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], SelectEntity):
-    """Switch between auto / home / away presence modes.
-
-    `auto` clears the presence lock so geofencing decides;
-    `home` / `away` lock the cloud-reported presence to the
-    matching value. Optimistic update + rollback on API failure.
-    """
+    """Select auto, home or away presence, where auto clears the lock so geofencing decides."""
 
     _attr_has_entity_name = True
     _attr_options: list[str] = ["auto", "home", "away"]
@@ -121,11 +125,9 @@ class TadoPresenceModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sel
         self._attr_current_option = "auto"
         self._attr_device_info = get_hub_device_info(home_id)
 
-        # State tracking
         self._presence = "HOME"
         self._presence_locked = False
 
-        # Optimistic update tracking
         self._optimistic_set_at: float | None = None
         self._optimistic_sequence: int | None = None
         self._expected_mode: str | None = None
@@ -142,21 +144,19 @@ class TadoPresenceModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sel
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Refresh presence mode from the latest home_state poll."""
         self.update()
         self.async_write_ha_state()
 
     @callback
     def update(self) -> None:
-        """Reconcile cached `home_state` with any in-flight optimistic write."""
+        """Reconcile the resolved home presence with any in-flight optimistic write."""
         try:
             coord_data = self.coordinator.data or {}
-            home_state = coord_data.get("home_state")
-            if not home_state:
+            resolved = resolve_home_presence(coord_data, self.coordinator.last_zone_fetch_ts())
+            if resolved is None:
                 return
 
-            api_presence = home_state.get("presence", "HOME")
-            api_locked = home_state.get("presenceLocked", False)
+            api_presence, api_locked, _ = resolved
 
             if not api_locked:
                 api_mode = "auto"
@@ -236,18 +236,15 @@ class TadoPresenceModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sel
             # The finally below still restores the option before this error reaches the caller.
             dispatch_to_service_call(err, self.coordinator.config_entry, self.hass)
         finally:
-            if not success:
+            # A lost answer keeps the choice shown, the home state read below says what Tado holds.
+            if not success and not unknown_outcome:
                 reverted = self._revert_presence(sequence, old_mode, old_presence, old_locked)
 
         if success:
             _LOGGER.debug(
                 "Select: set presence mode to %s", option,
             )
-            # Inject home_state locally so climate preset_mode flips
-            # immediately even when Home State Sync is off. For
-            # `auto` we don't yet know HOME vs AWAY (geofencing
-            # decides on the next poll), so leave cached presence
-            # alone rather than guess HOME.
+            # Inject home_state locally so the climate preset flips even when Home State Sync is off; auto passes no presence because HOME or AWAY is not known yet.
             if option == "auto":
                 await inject_presence_state(self.coordinator, None, locked=False)
             else:
@@ -256,14 +253,23 @@ class TadoPresenceModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sel
                 self.hass, self.entity_id, f"presence_mode_{option}",
             )
         else:
+            if unknown_outcome:
+                _LOGGER.warning("Select: presence mode %s write got no answer from Tado, reading the home state from Tado", option)
+                # Release the hold so the forced read decides even inside the optimistic window; the shown choice stays until it lands.
+                if self._optimistic_sequence == sequence:
+                    clear_optimistic_state(self)
+                self.coordinator.request_forced_fetch(FORCEABLE_FETCH_HOME_STATE)
+                await async_trigger_immediate_refresh(self.hass, self.entity_id, "write_unknown")
+                raise HomeAssistantError(
+                    "Tado did not answer the presence mode change",
+                    translation_domain=DOMAIN,
+                    translation_key="cloud_write_unknown",
+                )
             _LOGGER.warning(
                 "Select: presence mode %s write failed, %s",
                 option,
                 "reverted to previous mode" if reverted else "left to the latest poll",
             )
-            if unknown_outcome:
-                self.coordinator.request_forced_fetch(FORCEABLE_FETCH_HOME_STATE)
-                await async_trigger_immediate_refresh(self.hass, self.entity_id, "write_unknown")
             raise HomeAssistantError(
                 f"Set presence mode to {option} failed",
                 translation_domain=DOMAIN,
@@ -272,7 +278,6 @@ class TadoPresenceModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sel
             )
 
     def _revert_presence(self, sequence: int | None, old_mode: str | None, old_presence: str, old_locked: bool) -> bool:
-        """Put back what the write assigned unless a poll or a newer write owns the fields; True if reverted."""
         if self._optimistic_sequence != sequence:
             return False
         self._attr_current_option = old_mode
@@ -284,13 +289,7 @@ class TadoPresenceModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sel
 
 
 class TadoOverlayModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], SelectEntity):
-    """Choose how long manual temperature changes stay in effect.
-
-    Local-only setting (no API call) that shapes future climate
-    writes: Tado Mode mirrors the per-device app preference,
-    Next Time Block / Timer / Manual override the cloud
-    termination explicitly.
-    """
+    """Choose how long manual temperature changes stay in effect, stored locally with no API call."""
 
     _attr_has_entity_name = True
     _attr_options = list(OVERLAY_MODE_KEYS)
@@ -320,7 +319,6 @@ class TadoOverlayModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sele
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Refresh overlay mode display from coordinator cache."""
         self.update()
         self.async_write_ha_state()
 
@@ -339,8 +337,7 @@ class TadoOverlayModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sele
             )
 
     async def async_select_option(self, option: str) -> None:
-        """Persist a new overlay mode locally (no cloud call)."""
-        # HA validated the option against _attr_options before this runs
+        """Persist a new overlay mode locally."""
         api_mode = option.upper()
         self._attr_current_option = api_mode.lower()
         self.async_write_ha_state()
@@ -362,12 +359,7 @@ class TadoOverlayModeSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Sele
 
 
 class TadoTimerDurationSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], SelectEntity):
-    """Set the Timer-overlay duration in minutes.
-
-    Only takes effect when Overlay Mode is `Timer`. Local-only:
-    persisted alongside Overlay Mode so the next manual write
-    picks up the new duration.
-    """
+    """Set the Timer overlay duration in minutes, used only when Overlay Mode is Timer."""
 
     _attr_has_entity_name = True
     _attr_options = TIMER_DURATION_OPTIONS
@@ -396,7 +388,6 @@ class TadoTimerDurationSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], Se
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Refresh timer duration display from coordinator cache."""
         self.update()
         self.async_write_ha_state()
 
@@ -439,14 +430,7 @@ NO_HEATING_CIRCUIT_OPTION = "no_heating_circuit"
 
 
 class TadoHeatingCircuitSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], SelectEntity):
-    """Assign a heating zone to a boiler circuit, or to "No heating circuit".
-
-    "No heating circuit" leaves the zone's valves free to open for residual
-    heat when the boiler is already firing for another room, without the zone
-    itself ever calling for heat. Identity keys on the circuit's stable
-    ``number``; the serial (`driverShortSerialNo`) is shown for display only,
-    since it changes when a circuit's driver is re-paired.
-    """
+    """Assign a heating zone to a boiler circuit, keyed on the circuit number because the serial changes on a re-pair."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "heating_circuit"
@@ -467,16 +451,13 @@ class TadoHeatingCircuitSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], S
         self._attr_device_info = get_zone_device_info(zone_id, zone_name, zone_type, home_id)
         self._attr_options = [NO_HEATING_CIRCUIT_OPTION]
         self._attr_current_option = NO_HEATING_CIRCUIT_OPTION
-        # Pin entity_id so HA 2026.6 doesn't double the slug on same-named
-        # zone/area (mirrors the Identify button).
+        # Pin entity_id so HA 2026.6 does not double the slug on a zone and area with the same name.
         self.entity_id = f"select.{slugify(f'{zone_name} heating circuit')}"
 
     def _circuits(self) -> list[dict[str, Any]]:
-        """Return the home's circuit list from the cache."""
         return ((self.coordinator.data or {}).get("heating_circuits") or {}).get("circuits") or []
 
     def _current_number(self) -> int | None:
-        """Return this zone's currently-assigned circuit number, or None."""
         control = ((self.coordinator.data or {}).get("heating_circuit_control") or {}).get(
             self._zone_id,
         ) or {}
@@ -484,19 +465,12 @@ class TadoHeatingCircuitSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], S
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Refresh options + current selection from the latest cache."""
         self.update()
         self.async_write_ha_state()
 
     @callback
     def update(self) -> None:
-        """Rebuild options from the circuit list and resolve the current option.
-
-        A live circuit number with no matching serial in the list (a mid-drift
-        poll, a re-paired circuit) gets a synthetic ``circuit_<n>`` option so
-        the state is always representable and never falsely reads as
-        "no heating circuit".
-        """
+        """Rebuild the options and current option, adding circuit_<n> for a live circuit number with no serial in the list."""
         circuits = self._circuits()
         by_number = {c.get("number"): c.get("driverShortSerialNo") for c in circuits}
         options = [NO_HEATING_CIRCUIT_OPTION]
@@ -534,16 +508,30 @@ class TadoHeatingCircuitSelect(CoordinatorEntity["TadoDataUpdateCoordinator"], S
         self.async_write_ha_state()
 
         committed = False
+        unknown_outcome = False
         try:
-            committed = await self.coordinator.api_client.set_zone_heating_circuit(self._zone_id, number)
+            committed = await self.coordinator.api_client.set_zone_heating_circuit(
+                self._zone_id, number, raise_network_errors=True,
+            )
+        except (TimeoutError, aiohttp.ClientError):
+            unknown_outcome = True
         except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as err:
             # The finally below still restores the option before this error reaches the caller.
             dispatch_to_service_call(err, self.coordinator.config_entry, self.hass)
         finally:
-            if not committed:
+            if not committed and not unknown_outcome:
                 # Re-derive from the stored map, which a poll during the call may have refreshed.
                 self.update()
                 self.async_write_ha_state()
+        if unknown_outcome:
+            _LOGGER.warning("Select: heating circuit write for zone %s got no answer, reading the circuit from Tado", self._zone_id)
+            self.coordinator.request_full_sync()
+            await async_trigger_immediate_refresh(self.hass, self.entity_id, "write_unknown")
+            raise HomeAssistantError(
+                "Tado did not answer the heating circuit change",
+                translation_domain=DOMAIN,
+                translation_key="cloud_write_unknown",
+            )
         if not committed:
             raise HomeAssistantError(
                 "Tado cloud write failed",

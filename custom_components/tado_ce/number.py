@@ -1,10 +1,4 @@
-"""Tado CE number platform: boiler max output temperature.
-
-Single optional entity, only created when bridge credentials are
-configured AND the bridge data carries the
-`boilerMaxOutputTemperatureInCelsius` field (wiring state or the bridge's own endpoint). OpenTherm-only:
-on/off boilers don't expose a max-output setting.
-"""
+"""Tado CE number platform: boiler max output temperature."""
 
 from __future__ import annotations
 
@@ -44,8 +38,6 @@ async def async_setup_entry(
     coordinator: TadoDataUpdateCoordinator = entry.runtime_data
     entities = []
 
-    # Bridge number entity (optional: only when bridge credentials configured
-    # AND enabled AND the bridge data carries the temperature field, merged by the fetch if needed)
     bridge_serial = entry.options.get("bridge_serial")
     bridge_auth_key = entry.options.get("bridge_auth_key")
     if bridge_serial and bridge_auth_key and coordinator.config_manager.get_bridge_enabled():
@@ -53,15 +45,14 @@ async def async_setup_entry(
         if isinstance(bridge_data, dict) and "boilerMaxOutputTemperatureInCelsius" in bridge_data:
             entities.append(TadoBoilerMaxOutputTemperatureNumber(coordinator))
             _LOGGER.debug(
-                "Number: bridge exposes boiler max output temperature "
-                ", creating boiler max temp number entity",
+                "Number: bridge exposes boiler max output temperature, "
+                "creating boiler max temp number entity",
             )
         else:
             _LOGGER.debug(
                 "Number: bridge configured but boiler max output "
                 "temperature not in the bridge data, boiler max temp "
-                "number entity not created (requires an OpenTherm "
-                "boiler)",
+                "number entity not created",
             )
 
     async_add_entities(entities, True)
@@ -72,12 +63,7 @@ class TadoBoilerMaxOutputTemperatureNumber(
     CoordinatorEntity["TadoDataUpdateCoordinator"],
     NumberEntity,
 ):
-    """Set the boiler's maximum output temperature on OpenTherm bridges.
-
-    Optimistic on success: the entity reflects the requested
-    value immediately and the next coordinator poll either
-    confirms it or corrects it from the bridge.
-    """
+    """Set the boiler's maximum output temperature on OpenTherm bridges."""
 
     _attr_has_entity_name = True
     _attr_native_min_value = MIN_FLOW_TEMP
@@ -120,9 +106,7 @@ class TadoBoilerMaxOutputTemperatureNumber(
                 translation_domain=DOMAIN,
                 translation_key="boiler_max_output_temp_failed",
             ) from err
-        # Quantise to the bridge's 0.5°C step before reflecting back.
-        # The bridge would round anyway, so showing the user's raw
-        # request would briefly disagree with the next poll.
+        # Round to the bridge's 0.5°C step, or the raw request would briefly disagree with the next poll.
         quantised = round(value * 2) / 2
         self.coordinator.record_boiler_max_output(quantised)
         self._attr_native_value = quantised
@@ -130,7 +114,6 @@ class TadoBoilerMaxOutputTemperatureNumber(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Refresh boiler max output temperature from the latest bridge poll."""
         bridge = self.coordinator.data.get("bridge")
         if not bridge:
             self._data_present = False

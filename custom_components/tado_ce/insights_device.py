@@ -70,7 +70,7 @@ def calculate_connection_recommendation(
                     f"{zone_name}: Device offline {offline_minutes} min. "
                     f"Check if the device is within 10m of the bridge"
                 )
-            if offline_minutes < OFFLINE_DAY_MINUTES:  # 24 hours
+            if offline_minutes < OFFLINE_DAY_MINUTES:
                 hours = offline_minutes // 60
                 return f"{zone_name}: Device offline {hours}h. Check batteries and bridge connection"
             days = offline_minutes // 1440

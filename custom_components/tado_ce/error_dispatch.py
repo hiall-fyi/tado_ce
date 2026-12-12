@@ -1,4 +1,4 @@
-"""Pattern B service-call dispatch: used by service-call wrappers."""
+"""Translate typed cloud errors into service-call errors and recovery."""
 
 from __future__ import annotations
 
@@ -28,7 +28,6 @@ def _apply_cloud_error_recovery(
     config_entry: ConfigEntry,
     hass: HomeAssistant,
 ) -> None:
-    """Start reauth for an auth error; rate-limit and blocked errors need nothing here because the API client already recorded them."""
     if isinstance(exc, TadoAuthError):
         config_entry.async_start_reauth(hass)
 
@@ -73,7 +72,6 @@ def dispatch_to_service_call(
             translation_key="cloud_blocked",
         ) from exc
 
-    # Unreachable per type signature, but keep a safe fallback
     raise HomeAssistantError(
         translation_domain=DOMAIN,
         translation_key="cloud_write_failed",

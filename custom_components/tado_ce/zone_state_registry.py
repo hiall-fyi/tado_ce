@@ -65,10 +65,11 @@ ZONE_STATE_OWNED: Final[dict[str, str]] = {
     "StateRestoreManager._previous_overlay_states": "state_restore",
     "StateRestoreManager._consecutive_cleared": "state_restore",
     "TadoDataUpdateCoordinator.entity_data": "entity_data",
-    # A confirmed removal takes the room out of the built-ids record and clears its once-only reload marker.
-    "TadoDataUpdateCoordinator.entity_zone_ids": "entity_registry_rows",
+    # A confirmed removal makes every platform adder forget the room and takes it out of the built-identity record.
+    "TadoDataUpdateCoordinator.zone_entity_adders": "entity_registry_rows",
     "TadoDataUpdateCoordinator.entity_zone_identity": "entity_registry_rows",
-    "coordinator._ZONE_RELOADS_REQUESTED": "entity_registry_rows",
+    "ZoneEntityAdder._known": "entity_registry_rows",
+    "ZoneEntityAdder._failed": "entity_registry_rows",
     # The clamp flag lives in the data_loader cache and in the published poll data, so the key is the coordinator's `data`.
     "TadoDataUpdateCoordinator.data": "offset_clamps",
     # The repair owners hold no attribute: the key is the issue spec each one dismisses.

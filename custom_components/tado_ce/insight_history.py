@@ -7,28 +7,27 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .data_loader import make_store
 from .format_helpers import format_insight_type as _fmt_insight_type
 from .format_helpers import format_priority as _fmt_priority
 from .helpers import parse_iso_datetime
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
 
     from .insights_models import Insight
 
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = "1.0"
-# Grace period: if an insight disappears for less than this, treat as same occurrence
+# An insight that disappears for less than this counts as the same occurrence.
 REAPPEARANCE_GRACE_HOURS = 1
 HISTORY_RETENTION_DAYS = 30
 RETIRED_INSIGHT_TYPES = frozenset({"window_predicted"})
-# Debounce delay for Store writes: coalesces per-poll `last_seen` updates to
-# reduce SD flash wear on HA OS installs. HA's EVENT_HOMEASSISTANT_FINAL_WRITE
-# flushes pending writes on shutdown, so no data loss.
+# Debounce for Store writes: coalesces per-poll last_seen updates to spare SD flash, and HA's final write flushes them on shutdown.
 SAVE_DELAY_SECONDS = 60
 
 
@@ -37,11 +36,7 @@ class InsightHistoryTracker:
 
     def __init__(self, hass: HomeAssistant, home_id: str) -> None:
         self._home_id = home_id
-        self._store: Store[dict[str, Any]] = Store(
-            hass,
-            1,
-            f"tado_ce/insight_history_{home_id}",
-        )
+        self._store: Store[dict[str, Any]] = make_store(hass, home_id, "insight_history", 1)
         self._entries: dict[str, dict[str, Any]] = {}
         self._active_keys: set[str] = set()
         self._dirty = False
@@ -91,7 +86,6 @@ class InsightHistoryTracker:
             return 0
 
     def _serialize(self) -> dict[str, Any]:
-        """Serialise entries for Store write. Called by async_delay_save at write time."""
         return {
             "version": STORAGE_VERSION,
             "saved_at": dt_util.utcnow().isoformat(),
@@ -200,7 +194,6 @@ class InsightHistoryTracker:
         threshold = timedelta(hours=threshold_hours)
 
         for key, entry in self._entries.items():
-            # Skip entries not in current poll cycle (grace-period only)
             if key not in self._active_keys:
                 continue
             try:
@@ -228,7 +221,6 @@ class InsightHistoryTracker:
             except (ValueError, KeyError, TypeError):
                 continue
 
-        # Sort by duration descending: duration_hours is always float from round() above
         def _sort_key(item: dict[str, Any]) -> float:
             val = item.get("duration_hours", 0.0)
             return float(val) if isinstance(val, (int, float)) else 0.0
@@ -241,7 +233,6 @@ class InsightHistoryTracker:
         return self._drop_entries(dt_util.utcnow() - timedelta(days=max_age_days))
 
     def _drop_entries(self, cutoff: datetime) -> int:
-        """Drop entries last seen before the cutoff, with an unreadable timestamp or of a retired type; return how many."""
         keys_to_remove = []
 
         for key, entry in self._entries.items():
@@ -270,5 +261,4 @@ class InsightHistoryTracker:
 
     @staticmethod
     def _make_key(insight_type: str, zone_name: str | None) -> str:
-        """Create storage key from insight_type and zone_name."""
         return f"{insight_type}:{zone_name or '_hub'}"

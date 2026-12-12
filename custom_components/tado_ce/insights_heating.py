@@ -9,15 +9,13 @@ from .insights_models import (
     BOILER_FLOW_LOW_DEMAND,
     BOILER_FLOW_LOW_TEMP,
     CONFIDENCE_ADEQUATE,
-    CONFIDENCE_LOW,
-    CONFIDENCE_MODERATE,
     HEATING_ANOMALY_MIN_MINUTES,
     HEATING_ANOMALY_POWER_THRESHOLD,
     HEATING_ANOMALY_TEMP_DELTA,
     HEATING_OFF_COLD_MIN_DEFICIT,
     HEATING_RATE_SLOW,
     PREHEAT_LONG_MINUTES,
-    THERMAL_EFFICIENCY_MIN_CONFIDENCE,
+    THERMAL_EFFICIENCY_MIN_CYCLES,
     THERMAL_INERTIA_HIGH_MINUTES,
     Insight,
     InsightPriority,
@@ -93,8 +91,7 @@ def calculate_boiler_flow_anomaly_insight(
     if flow_temp is None or heating_power_pct is None:
         return None
 
-    # A cylinder reheat runs the boiler hot with no zone calling for heat, and Tado doesn't
-    # say whether the cylinder is actually calling, so "too hot" can't be told apart from it.
+    # A cylinder reheat runs the boiler hot with no zone calling for heat, and Tado does not say if the cylinder is calling.
     if (
         flow_temp > BOILER_FLOW_HIGH_TEMP
         and heating_power_pct < BOILER_FLOW_LOW_DEMAND
@@ -131,11 +128,11 @@ def calculate_boiler_flow_anomaly_insight(
 def calculate_poor_thermal_efficiency_insight(
     thermal_inertia: float | None = None,
     heating_rate: float | None = None,
-    confidence_score: float | None = None,
+    cycle_count: int | None = None,
     zone_name: str = "",
 ) -> Insight | None:
     """Detect poor thermal efficiency from Thermal Analytics data."""
-    if confidence_score is not None and confidence_score < THERMAL_EFFICIENCY_MIN_CONFIDENCE:
+    if cycle_count is not None and cycle_count < THERMAL_EFFICIENCY_MIN_CYCLES:
         return None
     if thermal_inertia is None and heating_rate is None:
         return None
@@ -176,9 +173,7 @@ def calculate_heating_off_cold_room_insight(
     deficit = target_temp - current_temp
     deficit_fires = deficit >= HEATING_OFF_COLD_MIN_DEFICIT
 
-    # A vulnerable home also fires on absolute room temperature, regardless of
-    # how far below target it is: a low setback target can still leave the room
-    # cold enough to be a health risk for the occupant.
+    # A vulnerable home also fires on absolute room temperature, since a low setback target can still leave the room cold enough to be a health risk.
     risk = classify_cold_risk_level(current_temp) if is_vulnerable_group else "None"
     absolute_fires = risk in ("Respiratory", "Cardiovascular")
 
@@ -210,32 +205,15 @@ def calculate_heating_off_cold_room_insight(
 def calculate_confidence_recommendation(
     confidence_percent: float | None,
     zone_name: str,
-    cycle_count: int = 0,
-    completed_count: int = 0,
 ) -> str:
-    """Calculate SMART recommendation for thermal analysis confidence."""
+    """Describe the preheat estimate accuracy and point at the radiator valves when it is below adequate."""
     if confidence_percent is None:
         return ""
 
     if confidence_percent >= CONFIDENCE_ADEQUATE:
         return ""
 
-    if confidence_percent < CONFIDENCE_LOW:
-        needed = max(5 - completed_count, 1)
-        return (
-            f"{zone_name}: Low analysis confidence ({confidence_percent:.0f}%) "
-            f"\u2014 need {needed} more complete heating cycles for reliable estimates"
-        )
-
-    if confidence_percent < CONFIDENCE_MODERATE:
-        needed = max(3 - completed_count, 1)
-        return (
-            f"{zone_name}: Moderate confidence ({confidence_percent:.0f}%) "
-            f"\u2014 {needed} more heating cycles will improve preheat accuracy"
-        )
-
-    # 50-70%
     return (
-        f"{zone_name}: Building confidence ({confidence_percent:.0f}%) "
-        f"\u2014 estimates improving with each heating cycle"
+        f"{zone_name}: Preheat estimate accuracy is {confidence_percent:.0f}% on recent heating cycles. "
+        "If it stays low, it can help to check the room's radiator valves, for example the lockshield valve, and the water flow."
     )

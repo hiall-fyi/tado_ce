@@ -5,9 +5,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .data_loader import make_store
 from .helpers import mask_home_id, mask_serial
 from .homekit_client import CHAR_MODEL, CHAR_SERIAL_NUMBER
 
@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Bridge model identifier: skip in mapping (not a zone device)
 _BRIDGE_MODEL: str = "IB01"
 
 _STORE_VERSION = 1
@@ -87,9 +86,7 @@ def build_serial_mapping(
         serial = model = None
         for svc in acc.get("services", []):
             for char in svc.get("characteristics", []):
-                # aiohomekit normalises type UUIDs to the full UUID
-                # form, so strip the suffix and compare as ints so
-                # leading zeros round-trip cleanly.
+                # aiohomekit returns full UUIDs, so strip the suffix and compare as ints.
                 raw_type = char.get("type", "")
                 if "-" in raw_type:
                     ctype = raw_type.split("-")[0].upper()
@@ -241,8 +238,7 @@ async def load_device_mapping(
     home_id: str,
 ) -> dict[str, Any] | None:
     """Load the cached mapping from HA Store."""
-    store: Store[dict[str, Any]] = Store(hass, _STORE_VERSION, f"tado_ce/homekit_device_map_{home_id}")
-    data = await store.async_load()
+    data = await make_store(hass, home_id, "homekit_device_map", _STORE_VERSION).async_load()
     if data and isinstance(data, dict):
         return data
     return None
@@ -254,8 +250,7 @@ async def save_device_mapping(
     mapping: dict[str, Any],
 ) -> None:
     """Persist the mapping to HA Store."""
-    store: Store[dict[str, Any]] = Store(hass, _STORE_VERSION, f"tado_ce/homekit_device_map_{home_id}")
-    await store.async_save(mapping)
+    await make_store(hass, home_id, "homekit_device_map", _STORE_VERSION).async_save(mapping)
     _LOGGER.debug(
         "HomeKit: saved device mapping for home %s", mask_home_id(home_id),
     )
@@ -269,14 +264,7 @@ async def async_rebuild_and_save_mapping(
     *,
     warn_on_empty_list: bool = True,
 ) -> dict[str, Any]:
-    """Rebuild the HomeKit serial-to-zone mapping from the live bridge + cloud zones.
-
-    Lists the bridge's accessories, matches their serials against the cloud
-    zones_info, and on a non-empty result saves the mapping to the Store and
-    installs it on the client. Returns the mapping; serial_to_zone is empty when
-    the bridge returned no accessories, zones_info was empty, or nothing matched;
-    a failed accessory list also carries accessories_listed=False.
-    """
+    """Rebuild the serial-to-zone mapping from the live bridge and cloud zones, saving it and installing it on the client when non-empty."""
     empty: dict[str, Any] = {"serial_to_zone": {}, "zone_to_aids": {}}
     accessories = await homekit_client.async_list_accessories()
     if not zones_info:
@@ -308,8 +296,7 @@ async def remove_device_mapping(
     home_id: str,
 ) -> None:
     """Remove the cached mapping from HA Store (e.g. when unpairing the bridge)."""
-    store: Store[dict[str, Any]] = Store(hass, _STORE_VERSION, f"tado_ce/homekit_device_map_{home_id}")
-    await store.async_remove()
+    await make_store(hass, home_id, "homekit_device_map", _STORE_VERSION).async_remove()
     _LOGGER.debug(
         "HomeKit: removed device mapping for home %s", mask_home_id(home_id),
     )

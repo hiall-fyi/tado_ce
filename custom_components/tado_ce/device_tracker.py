@@ -1,11 +1,4 @@
-"""Tado CE device trackers: Tado mobile-app presence per registered phone.
-
-One tracker per mobile device that has Tado's geo-tracking
-enabled in the app. Source-of-truth is the cloud `mobile_devices`
-endpoint; the tracker reflects `atHome` plus the relative
-distance / bearing for users who want to surface the gradient
-rather than just home / not-home.
-"""
+"""Device trackers for Tado mobile-app presence, one per phone with geo-tracking enabled."""
 
 from __future__ import annotations
 
@@ -53,7 +46,6 @@ async def async_setup_entry(
             device_name = device.get("name", f"Device {device_id}")
             settings = device.get("settings") or {}
 
-            # Only create tracker if geo tracking is enabled
             if settings.get("geoTrackingEnabled", False):
                 trackers.append(TadoDeviceTracker(coordinator, device_id, device_name, device, home_id))
             else:
@@ -77,15 +69,7 @@ async def async_setup_entry(
 
 
 class TadoDeviceTracker(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpdateCoordinator"], TrackerEntity):
-    """Represent a Tado mobile device tracker entity.
-
-    Tado's cloud reports only a binary `atHome` for each phone (plus a
-    bearing and relative distance from home), never absolute coordinates.
-    Presence is published through `_attr_in_zones` (["zone.home"] when home,
-    [] when away, None when the phone hasn't reported), which HA derives into
-    home / not_home / unknown. `source_type` is `router` (a presence flag, not
-    a GPS fix), and the tracker groups under the Tado CE hub device.
-    """
+    """Tado mobile device tracker that publishes the cloud's atHome flag through `_attr_in_zones`, since no coordinates exist."""
 
     _attr_has_entity_name = True
     _attr_source_type = SourceType.ROUTER
@@ -110,19 +94,14 @@ class TadoDeviceTracker(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataU
         if entity_category is not None:
             self._attr_entity_category = entity_category
         self._data_present = False
-        # Use hub device info for global entities
         self._attr_device_info = get_hub_device_info(home_id)  # type: ignore[assignment]
 
         self._bearing: float | None = None
         self._relative_distance: float | None = None
-        # Surfaces why presence is unknown: geo-tracking is on but the device
-        # reported no location block. On Android this is usually the Tado app
-        # being denied background location by the OS (battery optimisation, Doze).
         self._location_status: str | None = None
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self._update_from_coordinator()
         self.async_write_ha_state()
 
@@ -142,7 +121,6 @@ class TadoDeviceTracker(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataU
 
     @callback
     def _update_from_coordinator(self) -> None:
-        """Refresh presence + bearing + relative distance from the latest poll."""
         try:
             devices = (self.coordinator.data or {}).get("mobile_devices")
 
@@ -164,19 +142,14 @@ class TadoDeviceTracker(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataU
                             self._relative_distance = location.get("relativeDistanceFromHomeFence")
                             self._location_status = "reporting"
                         else:
-                            # No location block usually means the device's
-                            # background location is currently denied,
-                            # most commonly Android battery optimisation
-                            # killing the Tado app's location service, or
-                            # the user denying "always" permission.
+                            # No location block usually means the phone denied the Tado app background location, often Android battery optimisation.
                             self._attr_in_zones = None
                             self._location_status = "no_location_reported"
 
                         self._data_present = True
                         return
 
-            # Device id no longer present in the account: unavailable, and drop
-            # the last-known presence so it does not report a stale zone.
+            # The device id is gone from the account, so the last-known presence is dropped instead of reporting a stale zone.
             self._attr_in_zones = None
             self._location_status = None
             self._data_present = False

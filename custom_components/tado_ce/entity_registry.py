@@ -20,16 +20,8 @@ class EntityMeta:
     feature_group: str | None = None  # cleanup group tag; None = core, never cleaned up
 
 
-# ---------------------------------------------------------------------------
-# Registry: keyed by "{platform}_{translation_key}"
-# unique_id_suffix does NOT include the "tado_ce_{home_id}_" prefix.
-# Entity classes construct the full unique_id at runtime.
-# ---------------------------------------------------------------------------
-
+# Keyed by "{platform}_{translation_key}"; unique_id_suffix omits the "tado_ce_{home_id}_" prefix that entity classes add at runtime.
 ENTITY_REGISTRY: dict[str, EntityMeta] = {
-    # ===================================================================
-    # Hub Sensors (sensor_hub.py): 13 entries, all DIAGNOSTIC
-    # ===================================================================
     "sensor_home_id": EntityMeta(
         translation_key="home_id",
         unique_id_suffix="home_id",
@@ -99,9 +91,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="data_age",
         entity_category="diagnostic",
     ),
-    # ===================================================================
-    # Weather Sensors (sensor_weather.py): 3 entries, all DIAGNOSTIC
-    # ===================================================================
     "sensor_outside_temp": EntityMeta(
         translation_key="outside_temp",
         unique_id_suffix="outside_temp",
@@ -120,9 +109,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         entity_category="diagnostic",
         feature_group="weather",
     ),
-    # ===================================================================
-    # Zone Core Sensors (sensor_zone.py): 7 entries + 1 hot water power
-    # ===================================================================
     "sensor_temperature": EntityMeta(
         translation_key="temperature",
         unique_id_suffix="zone_{zone_id}_temp",
@@ -145,7 +131,7 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
     ),
     "sensor_boiler_flow_temp": EntityMeta(
         translation_key="boiler_flow_temp",
-        unique_id_suffix="boiler_flow_temp",  # hub-level, no zone_id
+        unique_id_suffix="boiler_flow_temp",
         entity_category="diagnostic",
         feature_group="boiler_flow",
     ),
@@ -159,9 +145,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="zone_{zone_id}_overlay",
         entity_category="diagnostic",
     ),
-    # ===================================================================
-    # Smart Comfort Sensors (sensor_smart_comfort.py): 5 entries
-    # ===================================================================
     "sensor_schedule_deviation": EntityMeta(
         translation_key="schedule_deviation",
         unique_id_suffix="zone_{zone_id}_schedule_deviation",
@@ -192,9 +175,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         entity_category="diagnostic",
         feature_group="smart_comfort",
     ),
-    # ===================================================================
-    # Environment Sensors (sensor_environment.py): 6 entries, all DIAGNOSTIC
-    # ===================================================================
     "sensor_mold_risk": EntityMeta(
         translation_key="mold_risk",
         unique_id_suffix="zone_{zone_id}_mold_risk",
@@ -230,9 +210,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="zone_{zone_id}_comfort_level",
         entity_category="diagnostic",
     ),
-    # ===================================================================
-    # Thermal Sensors (sensor_thermal.py): 6 entries, all DIAGNOSTIC, all disabled by default
-    # ===================================================================
     "sensor_thermal_inertia": EntityMeta(
         translation_key="thermal_inertia",
         unique_id_suffix="zone_{zone_id}_thermal_inertia",
@@ -275,12 +252,9 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         enabled_default=False,
         feature_group="thermal",
     ),
-    # ===================================================================
-    # Insight Sensors (sensor_insight.py): 2 entries, all DIAGNOSTIC
-    # ===================================================================
     "sensor_home_insights": EntityMeta(
         translation_key="home_insights",
-        unique_id_suffix="home_insights",  # hub-level, no zone_id
+        unique_id_suffix="home_insights",
         entity_category="diagnostic",
     ),
     "sensor_insights": EntityMeta(
@@ -288,9 +262,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="zone_{zone_id}_insights",
         entity_category="diagnostic",
     ),
-    # ===================================================================
-    # Device Sensors (sensor_device.py): 2 entries (battery base + suffixed), all DIAGNOSTIC
-    # ===================================================================
     "sensor_battery": EntityMeta(
         translation_key="battery",
         unique_id_suffix="device_{serial}_battery",
@@ -301,17 +272,19 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="device_{serial}_battery",
         entity_category="diagnostic",
     ),
-    # ===================================================================
-    # Binary Sensors (binary_sensor.py): 6 entries
-    # ===================================================================
     "binary_sensor_home": EntityMeta(
         translation_key="home",
-        unique_id_suffix="home",  # hub-level
+        unique_id_suffix="home",
         entity_category="diagnostic",
     ),
     "binary_sensor_window": EntityMeta(
         translation_key="window",
         unique_id_suffix="zone_{zone_id}_open_window",
+        entity_category=None,
+    ),
+    "binary_sensor_early_start_active": EntityMeta(
+        translation_key="early_start_active",
+        unique_id_suffix="zone_{zone_id}_early_start_active",
         entity_category=None,
     ),
     "binary_sensor_preheat_now": EntityMeta(
@@ -343,37 +316,33 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
     ),
     "binary_sensor_homekit_connected": EntityMeta(
         translation_key="homekit_connected",
-        unique_id_suffix="homekit_connected",  # hub-level
+        unique_id_suffix="homekit_connected",
         entity_category="diagnostic",
         feature_group="homekit",
     ),
-    # HomeKit savings sensors: track API calls saved by local control
     "sensor_homekit_reads_saved": EntityMeta(
         translation_key="homekit_reads_saved",
-        unique_id_suffix="homekit_reads_saved",  # hub-level
+        unique_id_suffix="homekit_reads_saved",
         entity_category="diagnostic",
         enabled_default=False,
         feature_group="homekit",
     ),
     "sensor_homekit_writes_saved": EntityMeta(
         translation_key="homekit_writes_saved",
-        unique_id_suffix="homekit_writes_saved",  # hub-level
+        unique_id_suffix="homekit_writes_saved",
         entity_category="diagnostic",
         enabled_default=False,
         feature_group="homekit",
     ),
 
-    # ===================================================================
-    # Buttons (button.py): 6 entries
-    # ===================================================================
     "button_resume_all": EntityMeta(
         translation_key="resume_all",
-        unique_id_suffix="resume_all",  # hub-level
+        unique_id_suffix="resume_all",
         entity_category=None,
     ),
     "button_refresh_zone_capabilities": EntityMeta(
         translation_key="refresh_zone_capabilities",
-        unique_id_suffix="refresh_zone_capabilities",  # hub-level
+        unique_id_suffix="refresh_zone_capabilities",
         entity_category="config",
     ),
     "button_identify": EntityMeta(
@@ -391,6 +360,11 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="zone_{zone_id}_refresh_schedule",
         entity_category=None,
     ),
+    "button_resume_schedule": EntityMeta(
+        translation_key="resume_schedule",
+        unique_id_suffix="zone_{zone_id}_resume_schedule",
+        entity_category=None,
+    ),
     "button_boost": EntityMeta(
         translation_key="boost",
         unique_id_suffix="zone_{zone_id}_boost",
@@ -401,33 +375,27 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="zone_{zone_id}_smart_boost",
         entity_category=None,
     ),
-    # ===================================================================
-    # Selects (select.py): 3 hub-level entries
-    # ===================================================================
     "select_presence_mode": EntityMeta(
         translation_key="presence_mode",
-        unique_id_suffix="presence_mode",  # hub-level
+        unique_id_suffix="presence_mode",
         entity_category=None,
     ),
     "select_overlay_mode": EntityMeta(
         translation_key="overlay_mode",
-        unique_id_suffix="overlay_mode",  # hub-level
+        unique_id_suffix="overlay_mode",
         entity_category="config",
     ),
     "select_timer_duration": EntityMeta(
         translation_key="timer_duration",
-        unique_id_suffix="overlay_timer",  # hub-level
+        unique_id_suffix="overlay_timer",
         entity_category="config",
     ),
     "select_heating_circuit": EntityMeta(
         translation_key="heating_circuit",
-        unique_id_suffix="heating_circuit",  # per-zone (suffixed with zone_id)
+        unique_id_suffix="heating_circuit",  # per-zone, the unique id puts the zone id before this suffix
         entity_category="config",
-        feature_group="heating_circuit",  # cleaned up when the toggle is turned off
+        feature_group="heating_circuit",
     ),
-    # ===================================================================
-    # Switches (switch.py): 3 entries (early_start, child_lock, quota_reserve)
-    # ===================================================================
     "switch_early_start": EntityMeta(
         translation_key="early_start",
         unique_id_suffix="zone_{zone_id}_early_start",
@@ -443,9 +411,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="quota_reserve_enabled",  # option_key used as suffix
         entity_category="config",
     ),
-    # ===================================================================
-    # Climate (climate_heating.py, climate_ac.py): 2 entries
-    # ===================================================================
     "climate_heating": EntityMeta(
         translation_key="heating",
         unique_id_suffix="zone_{zone_id}_climate",
@@ -456,45 +421,29 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         unique_id_suffix="zone_{zone_id}_ac_climate",
         entity_category=None,
     ),
-    # ===================================================================
-    # Water Heater (water_heater.py): 1 entry
-    # ===================================================================
     "water_heater_hot_water": EntityMeta(
         translation_key="hot_water",
         unique_id_suffix="zone_{zone_id}_water_heater",
         entity_category=None,
     ),
-    # ===================================================================
-    # Calendar (calendar.py): 1 entry
-    # ===================================================================
     "calendar_schedule": EntityMeta(
         translation_key="schedule",
         unique_id_suffix="zone_{zone_id}_schedule",
         entity_category=None,
         feature_group="schedule_calendar",
     ),
-    # ===================================================================
-    # Device Tracker (device_tracker.py): 1 entry
-    # ===================================================================
     "device_tracker_mobile": EntityMeta(
         translation_key=None,  # uses dynamic _attr_name = device_name
-        unique_id_suffix="device_{device_id}",  # hub-level
+        unique_id_suffix="device_{device_id}",
         entity_category="diagnostic",
         feature_group="mobile_devices",
     ),
-    # ===================================================================
-    # Bridge Number (bridge API, flow temperature control, hardcoded)
-    # Dynamic bridge sensors get EntityMeta at runtime from enrichment.
-    # ===================================================================
     "number_boiler_max_output_temp": EntityMeta(
         translation_key="boiler_max_output_temp",
         unique_id_suffix="boiler_max_output_temp",
         entity_category=None,
         feature_group="bridge",
     ),
-    # ===================================================================
-    # Bridge Meta Sensors (sensor_bridge.py): 2 entries, DIAGNOSTIC
-    # ===================================================================
     "sensor_bridge_capabilities": EntityMeta(
         translation_key="bridge_capabilities",
         unique_id_suffix="bridge_capabilities",
@@ -509,9 +458,6 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
         enabled_default=False,
         feature_group="bridge",
     ),
-    # ===================================================================
-    # Weather Compensation Sensors (sensor_weather_compensation.py): 2 entries
-    # ===================================================================
     "sensor_wc_target_flow_temp": EntityMeta(
         translation_key="wc_target_flow_temp",
         unique_id_suffix="wc_target_flow_temp",
@@ -527,25 +473,13 @@ ENTITY_REGISTRY: dict[str, EntityMeta] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Helper functions
-# ---------------------------------------------------------------------------
-
-
 def get_meta(key: str) -> EntityMeta:
-    """Look up entity metadata by registry key.
-
-    Raises KeyError if the key is not found.
-    """
+    """Look up entity metadata by registry key, raising KeyError when it is missing."""
     return ENTITY_REGISTRY[key]
 
 
 def get_entity_category(meta: EntityMeta) -> EntityCategory | None:
-    """Resolve entity_category string to HA EntityCategory enum.
-
-    Returns None when meta.entity_category is None.
-    Import is deferred to avoid pulling HA at module level.
-    """
+    """Resolve the entity_category string to HA's EntityCategory, or None when unset."""
     if meta.entity_category is None:
         return None
     from homeassistant.const import EntityCategory

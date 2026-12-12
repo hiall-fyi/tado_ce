@@ -144,7 +144,6 @@ class TadoPreheatTimeSensor(CoordinatorEntity["HeatingCycleCoordinator"], Sensor
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Update cached values from coordinator data."""
         zone_state = self.coordinator.get_zone_state(self._zone_id)
         if not zone_state:
             self._current_temp = None
@@ -178,7 +177,6 @@ class TadoPreheatTimeSensor(CoordinatorEntity["HeatingCycleCoordinator"], Sensor
         """Return if sensor is available."""
         zone_data = self.coordinator.get_zone_data(self._zone_id)
         zone_state = self.coordinator.get_zone_state(self._zone_id)
-        # Need both: analysis data (heating_rate) AND current zone state (temps)
         return (
             super().available
             and zone_data is not None
@@ -229,7 +227,6 @@ class TadoConfidenceSensor(CoordinatorEntity["HeatingCycleCoordinator"], SensorE
         zone_data = self.coordinator.get_zone_data(self._zone_id)
         if not zone_data:
             return None
-        # Convert 0.0-1.0 to 0-100%
         confidence = zone_data.get("confidence_score")
         if confidence is not None:
             return round(float(confidence) * 100, 1)
@@ -254,8 +251,6 @@ class TadoConfidenceSensor(CoordinatorEntity["HeatingCycleCoordinator"], SensorE
         recommendation = calculate_confidence_recommendation(
             confidence_percent=confidence_pct,
             zone_name=self._zone_name,
-            cycle_count=cycle_count,
-            completed_count=completed_count,
         )
         return {"cycle_count": cycle_count, "completed_count": completed_count, "recommendation": recommendation}
 
@@ -309,16 +304,7 @@ class TadoHeatingAccelerationSensor(CoordinatorEntity["HeatingCycleCoordinator"]
 
 
 class TadoApproachFactorSensor(CoordinatorEntity["HeatingCycleCoordinator"], SensorEntity):
-    """Sensor for approach deceleration factor (second-order analysis).
-
-    Measures how much the heating rate decreases as temperature
-    approaches the setpoint. Used to predict overshoot.
-
-    Factor interpretation:
-    - 100%: No deceleration, will likely overshoot
-    - 50%: 50% deceleration, controlled approach
-    - 0%: Complete stop before setpoint (rare)
-    """
+    """Sensor for the approach deceleration factor, a percentage where 100 means no slowdown near the setpoint."""
 
     _attr_has_entity_name = True
     _attr_entity_registry_enabled_default = False

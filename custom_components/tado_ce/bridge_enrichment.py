@@ -4,10 +4,6 @@ from __future__ import annotations
 
 from .bridge_discovery import FieldEnrichment, get_unique_id_suffix
 
-# ---------------------------------------------------------------------------
-# Enrichment registry: key is dot-notation field path
-# ---------------------------------------------------------------------------
-
 FIELD_ENRICHMENT: dict[str, FieldEnrichment] = {
     "state": FieldEnrichment(
         entity_category="diagnostic",
@@ -36,8 +32,7 @@ FIELD_ENRICHMENT: dict[str, FieldEnrichment] = {
         unit_of_measurement="°C",
         entity_category="diagnostic",
         translation_key="boiler_flow_temperature",
-        # Full word, never boiler_flow_temp: the short form is the cloud
-        # sensor's own suffix, which sits outside the bridge feature group.
+        # Full word, never boiler_flow_temp, which is the cloud sensor's own suffix and sits outside the bridge feature group.
         unique_id_suffix="boiler_flow_temperature",
     ),
     "boiler.flowTemperature.timestamp": FieldEnrichment(
@@ -59,10 +54,7 @@ FIELD_ENRICHMENT: dict[str, FieldEnrichment] = {
     "bridgeConnected": FieldEnrichment(
         entity_category="diagnostic",
         value_formatter="format_boolean_connected",
-        # No entity is built from this path, see sensor.py's skip_paths: the
-        # registry's binary_sensor_bridge_connected already serves this fact.
-        # The suffix is still needed because the cleanup derivation reads it,
-        # and it is prefixed to stay clear of that entity's bare suffix.
+        # No entity is built from this path (sensor.py skip_paths); the suffix stays for the cleanup derivation and is prefixed to avoid the registry entity's bare suffix.
         unique_id_suffix="boiler_bridge_connected",
     ),
     "hotWaterZonePresent": FieldEnrichment(
@@ -101,13 +93,7 @@ FIELD_ENRICHMENT: dict[str, FieldEnrichment] = {
 
 
 def bridge_cleanup_suffixes() -> frozenset[str]:
-    """Return the bridge unique_id suffixes that an open `bridge_` tail cannot match.
-
-    Derives from the same source that builds these entities, so a renamed
-    field moves both together. Suffixes starting `bridge_` are omitted: the
-    caller pairs this with an open-tail pattern that already covers them,
-    including ones runtime inference mints for unenriched API fields.
-    """
+    """Return the bridge unique_id suffixes that do not start with `bridge_`, which an open `bridge_` tail pattern already covers."""
     return frozenset(
         suffix
         for path in FIELD_ENRICHMENT

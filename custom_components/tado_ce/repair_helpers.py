@@ -35,32 +35,26 @@ class RepairIssueSpec:
         return self.id_prefix or self.translation_key
 
 
-# ERROR + persistent: auth dead is only detectable when it occurs and the user
-# must act, so the issue must survive a restart.
+# Persistent so it survives a restart: the auth failure is only raised when it happens and the user must act.
 AUTH_ISSUE = RepairIssueSpec(
     translation_key="auth_token_expired",
     severity=ir.IssueSeverity.ERROR,
     is_persistent=True,
 )
 
-# WARNING + non-persistent: quota auto-recovers, so the issue is re-created
-# only if the next sync still rate-limits.
 RATE_LIMIT_ISSUE = RepairIssueSpec(
     translation_key="rate_limited",
     severity=ir.IssueSeverity.WARNING,
     is_persistent=False,
 )
 
-# WARNING + non-persistent: the connection is blocked, not the login, and the next blocked attempt re-creates it.
 BLOCKED_ISSUE = RepairIssueSpec(
     translation_key="cloud_blocked",
     severity=ir.IssueSeverity.WARNING,
     is_persistent=False,
 )
 
-# WARNING + persistent: pairing credentials are invalid and the bridge can't be
-# reached until the user re-pairs, so the issue survives a restart and the user
-# still sees it after an HA reboot before they act.
+# Persistent so the user still sees it after a restart, because the pairing is only found invalid once.
 HOMEKIT_PAIRING_INVALID_ISSUE = RepairIssueSpec(
     id_prefix="homekit_pairing_invalid",
     translation_key="homekit_pairing_invalid",
@@ -68,31 +62,26 @@ HOMEKIT_PAIRING_INVALID_ISSUE = RepairIssueSpec(
     is_persistent=True,
 )
 
-# ERROR + persistent: setup aborted here and nothing re-creates the issue if
-# dismissed, so it must survive a restart.
+# Persistent because setup aborts after raising it and nothing raises it again.
 UNSUPPORTED_UPGRADE_PATH_ISSUE = RepairIssueSpec(
     translation_key="unsupported_upgrade_path",
     severity=ir.IssueSeverity.ERROR,
     is_persistent=True,
 )
 
-# WARNING + persistent: the prune that triggers this issue is one-time and
-# won't recreate it on a later poll, so it must survive a restart or the
-# notice is lost for good before the user ever sees it.
+# Persistent because the prune that raises it runs once per reassigned zone and a later poll does not raise it again.
 ZONE_REASSIGNED_ISSUE = RepairIssueSpec(
     translation_key="zone_reassigned",
     severity=ir.IssueSeverity.WARNING,
     is_persistent=True,
 )
 
-# WARNING + non-persistent: the Smart Valve controller re-raises it while the sensor is missing.
 SVC_SENSOR_MISSING_ISSUE = RepairIssueSpec(
     translation_key="svc_sensor_missing",
     severity=ir.IssueSeverity.WARNING,
     is_persistent=False,
 )
 
-# WARNING + non-persistent, one id per zone: the LOW, CRITICAL and offline texts share the id prefix and are re-raised from zones_info on every refresh.
 TRV_BATTERY_LOW_ISSUE = RepairIssueSpec(
     translation_key="battery_low",
     severity=ir.IssueSeverity.WARNING,
@@ -113,7 +102,6 @@ TRV_BATTERY_OFFLINE_ISSUE = RepairIssueSpec(
 
 
 def _issue_id(spec: RepairIssueSpec, home_id: str | None, zone_id: str | None = None) -> str:
-    """Build the registry-key as <prefix>[_<home_id>][_<zone_id>]."""
     parts = [spec.effective_id_prefix]
     if home_id:
         parts.append(home_id)
@@ -173,7 +161,6 @@ def async_issue_exists(
 
 
 def _dismiss_matching(hass: HomeAssistant, is_match: Callable[[str], bool]) -> int:
-    """Delete every tado_ce issue whose id satisfies is_match (keys listed first)."""
     ids = [
         issue_id
         for domain, issue_id in list(ir.async_get(hass).issues)
@@ -197,7 +184,7 @@ def async_dismiss_zone_issues(hass: HomeAssistant, home_id: str | None) -> int:
 
 
 def async_dismiss_legacy_sensor_missing_issues(hass: HomeAssistant) -> int:
-    """Dismiss pre-upgrade home-less svc_sensor_missing_<zone> issues (ids carry no further underscore)."""
+    """Dismiss the home-less svc_sensor_missing_<zone> issues an older release filed."""
     prefix = f"{SVC_SENSOR_MISSING_ISSUE.effective_id_prefix}_"
     return _dismiss_matching(
         hass,
@@ -293,7 +280,6 @@ def async_dismiss_battery_low_issue(hass: HomeAssistant, home_id: str | None, zo
 
 
 def _sync_zone_battery_repair(hass: HomeAssistant, home_id: str | None, zone: Any) -> None:
-    """Raise or clear the low-battery repair of one zone; an empty device list changes nothing."""
     # First two letters of the Tado deviceType (VA radiator valve, RU wall thermostat, SU smart thermostat).
     device_names = {"VA": "radiator valve", "RU": "wall thermostat", "SU": "smart thermostat"}
     devices = [d for d in (zone.get("devices") or []) if isinstance(d, dict)] if isinstance(zone, dict) else []
@@ -326,7 +312,7 @@ def _sync_zone_battery_repair(hass: HomeAssistant, home_id: str | None, zone: An
 
 
 def async_sync_battery_repairs(hass: HomeAssistant, home_id: str | None, zones_info: object, failed_zones: set[str]) -> None:
-    """Raise or clear one low-battery repair per zone; a missing list changes nothing, a failing zone skips only itself, and a zone that keeps failing warns once."""
+    """Raise or clear one low-battery repair per zone, so one failing zone never stops the others."""
     if not isinstance(zones_info, list):
         return
     for zone in zones_info:
@@ -343,12 +329,12 @@ def async_sync_battery_repairs(hass: HomeAssistant, home_id: str | None, zones_i
 
 
 def repair_home_id(home_id: str | None) -> str:
-    """Return the home id repairs are filed under: the coordinator uses "default" for an entry with no home id."""
+    """Return the home id repairs are filed under, "default" when the entry has none."""
     return home_id or "default"
 
 
 def async_dismiss_home_issues(hass: HomeAssistant, home_id: str | None) -> None:
-    """Dismiss every repair filed for one home, when its entry is removed or moved to another home."""
+    """Dismiss every repair filed for one home."""
     resolved = repair_home_id(home_id)
     async_dismiss_homekit_pairing_invalid_issue(hass, resolved)
     async_dismiss_cloud_health_issues(hass, resolved)

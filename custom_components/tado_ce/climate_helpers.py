@@ -1,11 +1,4 @@
-"""Tado CE climate helpers: shared optimistic-update + sensor-subscription utilities.
-
-Both heating and AC entities share the same offset / preset / API-
-call-with-rollback machinery, so this module owns the helpers and
-the climate platform classes call into it. Keeping the logic in
-one file means a fix to (e.g.) the optimistic-rollback path lands
-once and covers every climate type.
-"""
+"""Offset, preset, optimistic write and external sensor helpers shared by the heating and AC climate entities."""
 
 from __future__ import annotations
 
@@ -62,13 +55,7 @@ def update_offset(
     coordinator: TadoDataUpdateCoordinator,
     zone_id: str,
 ) -> float | None:
-    """Return the cached device offset for one zone in °C, or None when unavailable.
-
-    Returns None when offset sync is disabled in config, when no
-    offset is cached for the zone, or when a cached value falls
-    outside the valid range. The caller keeps its previous value
-    in any of those cases.
-    """
+    """Return the cached device offset for one zone in °C, or None when sync is off, nothing is cached or the value is out of range."""
     try:
         config_manager = coordinator.config_manager
         if not config_manager or not config_manager.get_offset_enabled():
@@ -88,8 +75,6 @@ def update_offset(
             return value  # type: ignore[no-any-return]
         return None
     except (KeyError, TypeError, AttributeError):
-        # Caller keeps its previous offset, better than crashing the
-        # climate entity over a transient cache read failure.
         return None
 
 
@@ -97,13 +82,7 @@ def update_offset_clamp(
     coordinator: TadoDataUpdateCoordinator,
     zone_id: str,
 ) -> str | None:
-    """Return the offset-sync clamp signal for one zone, or None when not applicable.
-
-    Values: "none" (no clamp), "hit_max" (+10°C limit hit),
-    "hit_min" (-9.9°C limit hit). The climate entity surfaces this
-    in extra_state_attributes so users can see when the physical
-    gap exceeds Tado's stored-offset range.
-    """
+    """Return the offset-sync clamp signal for one zone ("none", "hit_max" or "hit_min"), or None when not applicable."""
     try:
         config_manager = coordinator.config_manager
         if not config_manager or not config_manager.get_offset_enabled():
@@ -117,8 +96,6 @@ def update_offset_clamp(
             return value  # type: ignore[no-any-return]
         return None
     except AttributeError:
-        # coordinator may not be fully initialised yet; return None
-        # so the entity doesn't surface the attribute prematurely.
         return None
 
 
@@ -143,27 +120,15 @@ async def inject_presence_state(
     presence: str | None,
     locked: bool,
 ) -> None:
-    """Inject presence state into coordinator + DataLoader caches after a local write.
-
-    Used after the user changes presence via the select entity or
-    climate preset. The API call succeeds but the next coordinator
-    poll may not fetch home_state (Home State Sync disabled), so
-    we inject the known state into both caches so entities pick it
-    up on the next update, and persist it to the Store so it survives
-    a restart even when no poll ever re-saves it.
-
-    `presence=None` is the "auto" path: the API call deleted the
-    presence lock and geofencing now decides, so we don't yet know
-    the resulting presence until the next poll. Forcing "HOME"
-    would poison the cache for users who switch to auto while
-    physically away.
-    """
+    """Write a locally set presence into the coordinator data and the Store; None means auto, which takes the rooms' Home or Away and keeps the last known answer only when they report none."""
     existing = (coordinator.data or {}).get("home_state") if coordinator.data else None
     if not isinstance(existing, dict):
         existing = {}
 
     if presence is None:
-        resolved_presence = existing.get("presence")
+        # The zones-only view skips any injected answer, which may be days old.
+        zone_view = resolve_home_presence({"zones": (coordinator.data or {}).get("zones")}, coordinator.last_zone_fetch_ts())
+        resolved_presence = zone_view[0] if zone_view else existing.get("presence")
     else:
         resolved_presence = presence
 
@@ -181,10 +146,7 @@ async def inject_presence_state(
         coordinator.data = {}
     coordinator.data["home_state"] = home_state
 
-    # Persist to the Store, not just the in-memory cache. When Home State
-    # Sync is off no poll ever re-saves home_state, so a cache-only write
-    # would be lost on the next restart, and the user's locked presence would
-    # revert to whatever the last poll persisted hours earlier.
+    # Persisted as well, because with Home State Sync off no poll re-saves home_state and a restart would lose it.
     if coordinator.data_loader is not None:
         await coordinator.data_loader.async_update_store("home_state", home_state)
 
@@ -236,12 +198,7 @@ def read_external_sensor(
     zone_id: str,
     config_key: str,
 ) -> float | None:
-    """Return the numeric value of an external HA sensor entity, or None.
-
-    Returns None when no external sensor is configured for the
-    zone, the sensor is unavailable / unknown, or the state isn't
-    numeric.
-    """
+    """Return the numeric value of an external HA sensor entity, or None when none is set, it is unavailable or its state is not numeric."""
     if not zone_config_manager:
         return None
 
@@ -278,6 +235,21 @@ def ac_power_percentage(activity_data: dict[str, Any]) -> int:
 def ac_power_is_on(activity_data: dict[str, Any]) -> bool:
     """Return True when the zone's own AC is powered on (either firmware shape)."""
     return ac_power_percentage(activity_data) > 0
+
+
+def ac_is_heating(zone_data: Any) -> bool:
+    """Return True when the AC unit is on and its setting mode is HEAT; malformed data reads as False."""
+    if not isinstance(zone_data, dict):
+        return False
+    setting = zone_data.get("setting")
+    activity = zone_data.get("activityDataPoints")
+    if not isinstance(setting, dict) or not isinstance(activity, dict):
+        return False
+    try:
+        return setting.get("mode") == "HEAT" and ac_power_is_on(activity)
+    except (TypeError, ValueError, AttributeError):
+        # The heating feed must never stop on one zone with a malformed acPower reading.
+        return False
 
 
 def apply_homekit_target(entity: Any, target: float) -> None:
@@ -318,7 +290,6 @@ def homekit_target_attribute(coordinator: Any, zone_id: str, shown: float | None
     # A disconnected provider holds an old cache, and a FAN card shows no target.
     if shown is None or provider is None or not provider.is_connected:
         return None
-    # An OFF heating card shows the 5 C frost value while the device keeps a setpoint.
     if zone_view(coordinator, zone_id).power != "ON":
         return None
     zcm = coordinator.zone_config_manager
@@ -329,7 +300,7 @@ def homekit_target_attribute(coordinator: Any, zone_id: str, shown: float | None
 
 
 def cloud_write_failed(entity: Any) -> HomeAssistantError:
-    """The error a failed cloud write raises by default."""
+    """Return the error a failed cloud write raises by default."""
     return HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_failed")
 
 
@@ -429,7 +400,6 @@ async def run_cloud_write(
     log = plan.log or _LOGGER
     texts = {"prefix": plan.log_prefix, "zone": entity._zone_name, "reason": plan.reason}
 
-    # The hold this write owns; a newer write, a device change or a confirming poll replaces or clears it.
     sequence = plan.sequence
     if sequence is None:
         for attr, value in plan.optimistic.items():
@@ -444,7 +414,6 @@ async def run_cloud_write(
         entity.async_write_ha_state()
         sequence = entity._optimistic_sequence
     else:
-        # The caller stamped at the tap; the hold now counts from the send.
         sequence = await _restart_own_hold(entity, sequence)
 
     # Taken before the await: a newer write replaces the zone's live intent while this one is in flight.
@@ -517,6 +486,7 @@ async def run_cloud_write(
                     plan.capture_source,
                 )
             except Exception as e:
+                # Broad on purpose: state capture is optional and must not fail a write that already succeeded.
                 log.warning(
                     "%s: %s, capture-on-success failed (%s); "
                     "user write succeeded, restoration may be unavailable",
@@ -539,7 +509,6 @@ async def run_cloud_write(
 
 
 async def _restart_own_hold(entity: Any, sequence: int | None) -> int | None:
-    """Restart the hold clock while the hold is still this write's; return the sequence the write now holds."""
     if entity._optimistic_sequence != sequence:
         return sequence
     restart_hold_clock(entity, entity.coordinator)
@@ -549,10 +518,9 @@ async def _restart_own_hold(entity: Any, sequence: int | None) -> int | None:
 
 
 def _fail_and_revert(entity: Any, plan: RollbackPlan, intent: WriteIntent | None, sequence: int | None, log: logging.Logger) -> None:
-    """Ask the ledger what the failed write puts back, then revert it only while its hold is still the entity's."""
     restore = fail_write(entity, intent, plan.rollback) if intent is not None else None
     if not isinstance(restore, RestorePlan):
-        # No live intent to judge by (the recorder missed the arm): a hold still this write's goes back to what Tado holds; with no ledger there is nothing to restore and only the hold is cleared.
+        # No live intent to judge by, so a hold still this write's goes back to what Tado holds.
         restore = RestorePlan(accepted_values(entity, plan.rollback))
     _revert_if_still_held(entity, restore.values, sequence, log, rearm=restore.rearm)
 
@@ -560,7 +528,6 @@ def _fail_and_revert(entity: Any, plan: RollbackPlan, intent: WriteIntent | None
 def _revert_if_still_held(
     entity: Any, rollback: Mapping[str, Any], sequence: int | None, log: logging.Logger, *, rearm: WriteIntent | None = None,
 ) -> None:
-    """Revert a failed write only while its hold is still the entity's; a cleared hold (None) is not its own."""
     if entity._optimistic_sequence != sequence:
         log.debug("%s: failed write no longer holds the optimistic state, leaving the card as it is", entity._zone_name)
         return
@@ -568,7 +535,6 @@ def _revert_if_still_held(
     entity.async_write_ha_state()
 
 
-# The card attributes every climate write can move, in the order a snapshot lists them.
 CLIMATE_STATE_NAMES = ("_attr_hvac_mode", "_attr_hvac_action", "_overlay_type", "_attr_native_target_temperature")
 
 
@@ -660,7 +626,6 @@ class SensorProxy:
     """Minimal stand-in for an HA entity, just exposing `hass` + `coordinator`."""
 
     def __init__(self, hass: HomeAssistant, coordinator: TadoDataUpdateCoordinator) -> None:
-        """Initialise the proxy."""
         self.hass = hass
         self.coordinator = coordinator
 
@@ -672,12 +637,7 @@ def subscribe_external_sensors(
     *,
     include_humidity: bool = True,
 ) -> list[CALLBACK_TYPE]:
-    """Subscribe to external temp/humidity sensor changes, returning unsub callbacks.
-
-    Filters out unavailable / unknown / non-numeric updates before
-    delegating to `on_change`, so the caller doesn't have to repeat
-    the validation in every consumer.
-    """
+    """Subscribe to external temperature and humidity sensor changes, passing only numeric states to `on_change`, and return the unsubscribe callbacks."""
     zcm = entity.coordinator.zone_config_manager
     if not zcm:
         return []
@@ -699,7 +659,6 @@ def subscribe_external_sensors(
 
     @callback
     def _validated_change(event: Event[EventStateChangedData]) -> None:
-        """Filter invalid states then delegate to caller's on_change."""
         new_state = event.data.get("new_state")
         if new_state is None or new_state.state in ("unknown", "unavailable", ""):
             return

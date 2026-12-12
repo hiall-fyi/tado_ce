@@ -221,6 +221,46 @@ set_climate_active_timetable:
             - three_day
             - seven_day
 
+get_climate_schedule:
+  target:
+    entity:
+      integration: tado_ce
+      domain: climate
+
+set_climate_schedule_blocks:
+  target:
+    entity:
+      integration: tado_ce
+      domain: climate
+  fields:
+    day_type:
+      required: true
+      example: "saturday"
+      selector:
+        select:
+          translation_key: schedule_day_type
+          options:
+            - monday_to_sunday
+            - monday_to_friday
+            - saturday
+            - sunday
+            - monday
+            - tuesday
+            - wednesday
+            - thursday
+            - friday
+    blocks:
+      required: true
+      example:
+        - start: "00:00"
+          end: "07:00"
+          temperature: 18
+        - start: "07:00"
+          end: "00:00"
+          temperature: "off"
+      selector:
+        object:
+
 restore_climate_previous_state:
   target:
     entity:

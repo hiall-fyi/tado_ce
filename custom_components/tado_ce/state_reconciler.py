@@ -15,9 +15,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# After a local write, ignore cloud values that conflict for this long
-# so the bridge's stale post-write read can't overwrite the user's
-# fresh setpoint.
+# After a local write the bridge can still echo the pre-write target, so the cloud or optimistic value wins for this long.
 WRITE_PROTECTION_WINDOW: Final[timedelta] = timedelta(minutes=3)
 
 
@@ -25,13 +23,10 @@ class StateReconciler:
     """Decide whether each merged characteristic comes from HomeKit, cloud, or external."""
 
     def __init__(self) -> None:
-        """Initialise the reconciler with no local provider attached."""
         self._local_provider: HomeKitLocalProvider | None = None
         self._write_timestamps: dict[str, Any] = {}
         self._write_counts: dict[str, int] = {}
-        # Tracks the previous merge source per (zone, characteristic)
-        # so we can log only on cloud→homekit / homekit→cloud
-        # transitions instead of every poll.
+        # The last merge source per zone and characteristic, so a change is logged once and not on every poll.
         self._prev_sources: dict[str, str] = {}
 
     @property
@@ -41,16 +36,15 @@ class StateReconciler:
 
     @local_provider.setter
     def local_provider(self, provider: HomeKitLocalProvider | None) -> None:
-        """Attach (or detach) the local HomeKit provider."""
         self._local_provider = provider
 
     def record_local_write(self, zone_id: str) -> None:
-        """Stamp `zone_id` so cloud values are ignored until the window expires."""
+        """Stamp a local write for `zone_id` so its target is protected from a stale HomeKit echo until the window expires."""
         self._write_timestamps[zone_id] = dt_util.utcnow()
         self._write_counts[zone_id] = self._write_counts.get(zone_id, 0) + 1
 
     def write_count(self, zone_id: str) -> int:
-        """Return how many writes `record_local_write` has seen for `zone_id`, so a held resend can tell a newer write from any writer."""
+        """Return how many writes `record_local_write` has seen for `zone_id`."""
         return self._write_counts.get(zone_id, 0)
 
     def last_write_stamp(self, zone_id: str) -> datetime | None:
@@ -70,7 +64,6 @@ class StateReconciler:
         zone_id: str,
         getter: str,
     ) -> tuple[float | int | None, bool]:
-        """Read a value from the local provider and decide whether it was observed within the threshold."""
         if not self._local_provider or not self._local_provider.is_connected:
             return None, False
         method = getattr(self._local_provider, getter)
@@ -99,7 +92,6 @@ class StateReconciler:
         value: float | int | None,
         detail: str = "",
     ) -> None:
-        """Log only when the merge source for a zone characteristic changes."""
         key = f"{zone_id}_{characteristic}"
         prev_source = self._prev_sources.get(key)
         if prev_source != new_source:
@@ -119,20 +111,7 @@ class StateReconciler:
         display_source: str = "auto",
         purpose: str = "display",
     ) -> tuple[float | None, str]:
-        """Return the merged room temperature and its source name.
-
-        purpose="control" (e.g. the SVC valve TRV-body read via the
-        merge_homekit_into_zone_data wrapper) always uses external > HomeKit-
-        fresh > cloud and ignores display_source, so a display preference can
-        never bend the reading Smart Valve Control calibrates against.
-
-        purpose="display" honours the per-zone display_source select:
-          - "cloud"   → cloud (skip HomeKit even if fresh)
-          - "homekit" → HomeKit-fresh, else cloud
-          - "auto"    → external > HomeKit-fresh > cloud (default)
-        external_value, when set, wins on the display path too: it is an
-        explicit user override.
-        """
+        """Return the merged room temperature and its source, taking external over fresh HomeKit over cloud; `display_source` "cloud" applies only to purpose "display"."""
         if external_value is not None:
             self._log_source_transition(zone_id, "temp", "external", external_value)
             return external_value, "external"
@@ -155,20 +134,12 @@ class StateReconciler:
         cloud_value: float | None,
         external_value: float | None = None,
     ) -> tuple[float | None, str]:
-        """Return the merged humidity reading and its source name.
-
-        Priority: external sensor > cloud > HomeKit. Cloud beats
-        HomeKit for humidity because the bridge caches humidity and
-        returns stale readings that can drift 1-4% from the TRV's
-        sensor; cloud delivers 0.1% precision with real-time updates.
-        HomeKit stays as a fallback when cloud data is unavailable
-        (sync failed). Temperature merges HomeKit-first because the
-        push is real-time and accurate.
-        """
+        """Return the merged humidity and its source, taking external over cloud over HomeKit."""
         if external_value is not None:
             self._log_source_transition(zone_id, "humidity", "external", external_value)
             return external_value, "external"
 
+        # Cloud beats HomeKit for humidity because the bridge caches it and can return a stale reading.
         if cloud_value is not None:
             self._log_source_transition(zone_id, "humidity", "cloud", cloud_value)
             return cloud_value, "cloud"
@@ -218,13 +189,7 @@ class StateReconciler:
         return cloud_celsius, "cloud"
 
     def is_local_write_protected(self, zone_id: str) -> bool:
-        """Return True while a recent local write protects this zone's value.
-
-        During the write-protection window the cloud/optimistic value is
-        authoritative because the HomeKit bridge can still echo a pre-write
-        reading. Returns False once no recent write applies (window expired or
-        none recorded), at which point HomeKit-fresh values are accepted again.
-        """
+        """Return True while a local write within the protection window shields this zone from a stale HomeKit echo."""
         last_write = self._write_timestamps.get(zone_id)
         if last_write is None:
             return False

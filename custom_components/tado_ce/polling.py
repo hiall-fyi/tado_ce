@@ -1,10 +1,4 @@
-"""Tado CE adaptive polling: day/night windows, quota-aware backoff, low-quota guard.
-
-Computes the next coordinator polling interval from current API quota,
-the configured day / night hours, and feature flags (HomeKit connected
-state changes the calls-per-sync count). Custom user intervals win
-over the adaptive value unless quota would be exhausted.
-"""
+"""Tado CE adaptive polling: day/night windows, quota-aware backoff and the low-quota guard."""
 
 from __future__ import annotations
 
@@ -38,8 +32,6 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class _PollingContext:
-    """Derived polling calculation context: all values needed by mode helpers."""
-
     remaining: int
     effective_remaining: float
     usable_quota: float
@@ -66,12 +58,6 @@ def _build_polling_context(
     full_sync_extra_calls: int,
     night_floor_minutes: int | None = None,
 ) -> _PollingContext:
-    """Bundle every derived value the mode-specific helpers need.
-
-    Centralises reset-time recalculation, calls-per-sync adjustment,
-    day/night detection, and quota budgeting so each mode helper just
-    reads from the immutable context instead of recomputing.
-    """
     _remaining = ratelimit_data.get("remaining")
     remaining: int = int(_remaining) if _remaining is not None else 100
     _limit = ratelimit_data.get("limit")
@@ -80,8 +66,6 @@ def _build_polling_context(
     reset_seconds: int = int(_reset_sec) if _reset_sec is not None else 86400
     last_reset_utc = ratelimit_data.get("last_reset_utc")
 
-    # Prefer the live-calculated value over the stored snapshot when
-    # we know when the quota last reset.
     if last_reset_utc:
         from .ratelimit import calculate_seconds_until_reset
 
@@ -98,10 +82,10 @@ def _build_polling_context(
     ).per_poll
     calls_per_sync = max(1, per_poll)
     effective_remaining = remaining / calls_per_sync
-    # WHY: effective_remaining counts syncs, so the reserve (in calls) is divided by the sync cost.
+    # effective_remaining counts syncs, so the reserve in calls is divided by the sync cost.
     levels = QuotaLevels(QuotaLevels.normalise_limit(daily_limit))
     usable_quota = effective_remaining * POLLING_SAFETY_BUFFER - levels.interval_reserve / calls_per_sync
-    # WHY: full syncs run on their own clock, so the extra calls expected before the reset come off the top (in syncs).
+    # Full syncs run on their own clock, so the extra calls expected before the reset come off the top, in syncs.
     full_syncs_reserved = (reset_seconds / levels.full_sync_period) * full_sync_extra_calls / calls_per_sync
     usable_quota -= full_syncs_reserved
 
@@ -132,17 +116,12 @@ def _build_polling_context(
         daily_limit=daily_limit,
         full_syncs_reserved=full_syncs_reserved,
         levels=levels,
-        # WHY: the night floor is a HomeKit-path rule, so a cloud-only entry still prices its night at the maximum.
+        # The night floor is a HomeKit-path rule, so a cloud-only entry still prices its night at the maximum.
         night_interval_minutes=night_floor_minutes if night_floor_minutes and homekit_connected else MAX_POLLING_INTERVAL,
     )
 
 
 def _calculate_uniform_interval(ctx: _PollingContext) -> int:
-    """Return the polling interval when day_start == night_start.
-
-    Uniform mode treats the whole 24 h as a single quota window, with no
-    day / night distinction, and spreads the usable quota evenly.
-    """
     effective_hours = ctx.reset_hours
 
     day_quota = max(0, ctx.usable_quota)
@@ -164,19 +143,11 @@ def _calculate_uniform_interval(ctx: _PollingContext) -> int:
 
 
 def _night_reserved_calls(ctx: _PollingContext, config_manager: ConfigurationManager) -> float:
-    """Return the syncs the coming night will spend, at the custom night interval when one is set."""
     custom_night = config_manager.get_custom_night_interval()
     return (ctx.night_duration * 60) / (custom_night if custom_night is not None else ctx.night_interval_minutes)
 
 
 def _calculate_low_quota_interval(ctx: _PollingContext, config_manager: ConfigurationManager) -> int | None:
-    """Return the polling interval for low-quota users.
-
-    Night holds the maximum interval to conserve quota; daytime
-    distributes whatever is left after reserving night calls. Returns
-    None at night so the caller falls back to the default / custom
-    night interval.
-    """
     night_calls = _night_reserved_calls(ctx, config_manager)
     day_calls = ctx.usable_quota - night_calls
 
@@ -204,14 +175,6 @@ def _calculate_day_night_interval(
     ctx: _PollingContext,
     config_manager: ConfigurationManager,
 ) -> int | None:
-    """Return the daytime adaptive interval, taking quota reset-time into account.
-
-    Returns None at night so the caller uses the default / custom
-    night interval. During the day the helper picks the closer of
-    "until quota reset" and "until night start" as the budgeting
-    horizon, and reserves quota for the upcoming night when night
-    comes first.
-    """
     if not ctx.is_day:
         return None
 
@@ -287,23 +250,7 @@ def should_pause_polling(
     was_paused: bool = False,
     can_keep_entities_live: bool = False,
 ) -> tuple[bool, str]:
-    """Return (should_pause, user_facing_reason) when quota is too low to keep polling.
-
-    Pausing reserves the last few calls so the user can still set
-    temperature, change mode, etc. Resumes automatically once the
-    reset time has passed so we can detect the actual reset from the
-    next API response.
-
-    `was_paused` lets the caller suppress the "resuming polling" INFO
-    line when polling was never actually paused (e.g. high-tier user
-    with plenty of quota). Without it, the INFO line would fire every
-    cycle once the expected reset window had passed but the API
-    response hadn't yet refreshed `last_reset_utc`.
-
-    `can_keep_entities_live` picks the reason text: the manual-actions
-    claim is only true when the caller's own decision keeps entities live
-    through the pause.
-    """
+    """Return (should_pause, user_facing_reason) when quota is too low to keep polling; was_paused gates the resume log and can_keep_entities_live picks the reason text."""
     levels = QuotaLevels.build(ratelimit_data, config_manager)
     now = dt_util.utcnow()
     last_reset_utc = ratelimit_data.get("last_reset_utc")
@@ -324,7 +271,7 @@ def should_pause_polling(
 
     if levels.poll_holds(ratelimit_data, poll_cost, now):
         remaining = ratelimit_data["remaining"]
-        # WHY: the caller prices the poll about to run, so a poll never ends inside the reserve.
+        # The caller prices the poll about to run, so a poll never ends inside the reserve.
         reserve_threshold = levels.hard_reserve + poll_cost
         _rs = ratelimit_data.get("reset_seconds")
         reset_seconds = _rs if _rs is not None else 0
@@ -355,12 +302,7 @@ def should_pause_polling(
 
 
 def is_daytime(config_manager: ConfigurationManager) -> bool:
-    """Return True when the current local time falls inside the configured day window.
-
-    Uniform mode (`day_start == night_start`) always reports day so
-    every poll uses the day interval. Handles the wrap-around case
-    where night_start < day_start (e.g. night=01:00, day=06:00).
-    """
+    """Return True when the local time is inside the configured day window; uniform mode (day_start == night_start) always reports day."""
     now = dt_util.now()
     hour = now.hour
 
@@ -389,14 +331,13 @@ def clamp_interval_to_reset(interval: int, floor: int, last_reset_utc: str | Non
 
 
 def _is_at_quota_reserve(ratelimit_data: dict[str, Any]) -> bool:
-    """Return True when remaining is unknown or at the hard reserve, where no optional polling may spend."""
     levels = QuotaLevels(QuotaLevels.normalise_limit(ratelimit_data.get("limit")))
     return levels.quota_level(ratelimit_data) in (None, "empty", "reserve")
 
 
 def late_reset_floor_minutes(interval: int, floor: int, ratelimit_data: dict[str, Any]) -> int:
-    """Return the interval capped at 15 min while the predicted reset is up to 2 h overdue and has not been seen."""
-    # WHY: the stored last_reset_utc moves when a reset is detected, so "predicted <= now" with an unmoved value means it is still overdue.
+    """Return the interval capped at the larger of floor and 15 min while the predicted reset is up to 2 h overdue and has not been seen."""
+    # The stored last_reset_utc moves when a reset is detected, so "predicted <= now" with an unmoved value means it is still overdue.
     predicted = predicted_next_reset(ratelimit_data.get("last_reset_utc"))
     if predicted is None or _is_at_quota_reserve(ratelimit_data):
         return interval
@@ -410,7 +351,6 @@ def late_reset_floor_minutes(interval: int, floor: int, ratelimit_data: dict[str
 
 
 def _interval_floor(config_manager: ConfigurationManager, homekit_connected: bool) -> int:
-    """Return the shortest interval the reset clamp may pick: the dial with HomeKit, the adaptive floor without."""
     return config_manager.get_homekit_cloud_sync_minutes() if homekit_connected else MIN_POLLING_INTERVAL
 
 
@@ -442,7 +382,6 @@ def _homekit_effective_interval(
     full_sync_extra_calls: int,
     night_floor_minutes: int | None,
 ) -> int:
-    """Return max(Cloud Data Refresh dial, adaptive or the window default, capped at the night floor); the dial alone without a snapshot."""
     dial = config_manager.get_homekit_cloud_sync_minutes()
     if not cached_ratelimit:
         return dial
@@ -469,7 +408,6 @@ def _select_polling_interval(
     full_sync_extra_calls: int,
     night_floor_minutes: int | None,
 ) -> tuple[int, bool]:
-    """Return (interval, is_user_custom) before the reset clamp: a custom interval wins unless quota cannot sustain it."""
     daytime = is_daytime(config_manager)
 
     custom_day_interval = config_manager.get_custom_day_interval()
@@ -510,14 +448,7 @@ def _select_polling_interval(
             e,
         )
 
-    # Honour the user's explicit custom interval unless adaptive math shows the
-    # quota genuinely cannot sustain it. A custom interval is an explicit user
-    # choice, so the adaptive floor (which caps only the *automatic* cadence)
-    # must not bump it up. The override therefore fires only when the adaptive
-    # value sits ABOVE the floor, which means the quota math itself widened the
-    # cadence, a real constraint. When adaptive is clamped down onto the floor
-    # the quota is healthy, so a faster custom interval (even below the floor)
-    # is honoured as-is.
+    # A custom interval is the user's explicit choice, so it is overridden only when the adaptive value is above both the custom interval and the floor, meaning the quota math itself widened the cadence.
     if user_set_custom and custom_interval is not None:
         if (
             adaptive_interval is not None

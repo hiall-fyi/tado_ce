@@ -36,16 +36,11 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Named formatter registry: maps value_formatter strings to callables.
-# Populated lazily on first use to avoid circular imports.
-# ---------------------------------------------------------------------------
 
 _FORMATTER_REGISTRY: dict[str, Any] | None = None
 
 
 def _get_formatter_registry() -> dict[str, Any]:
-    """Build and cache the named formatter registry."""
     global _FORMATTER_REGISTRY
     if _FORMATTER_REGISTRY is None:
         from . import format_helpers as fh
@@ -58,13 +53,7 @@ def _get_formatter_registry() -> dict[str, Any]:
     return _FORMATTER_REGISTRY
 
 
-# ---------------------------------------------------------------------------
-# Helper functions
-# ---------------------------------------------------------------------------
-
-
 def _resolve_dot_path(data: dict[str, object], path: str) -> object | None:
-    """Navigate nested dict by dot-notation path (None on any missing key)."""
     current: object = data
     for key in path.split("."):
         if not isinstance(current, dict):
@@ -76,7 +65,6 @@ def _resolve_dot_path(data: dict[str, object], path: str) -> object | None:
 
 
 def _detect_value_type(data: dict[str, object] | None, path: str) -> str:
-    """Detect the runtime value type at a dot-path for extra_state_attributes."""
     if data is None:
         return "unknown"
     value = _resolve_dot_path(data, path)
@@ -95,9 +83,6 @@ def _format_value(
     value_type: str,
     formatter_name: str | None,
 ) -> str | float:
-    """Format a raw value using a named formatter or type inference fallback."""
-    # Named formatter takes priority: defined fields use it; inferred
-    # fields fall through to format_display_value.
     if formatter_name:
         registry = _get_formatter_registry()
         fn = registry.get(formatter_name)
@@ -109,16 +94,10 @@ def _format_value(
             formatter_name,
         )
 
-    # Numeric values: return as float for HA native_value
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
 
     return format_display_value(value, value_type, path)
-
-
-# ---------------------------------------------------------------------------
-# Dynamic Bridge Sensor
-# ---------------------------------------------------------------------------
 
 
 class TadoDynamicBridgeSensor(
@@ -146,7 +125,6 @@ class TadoDynamicBridgeSensor(
 
         self._attr_unique_id = f"tado_ce_{coordinator.home_id}_{resolved.unique_id_suffix}"
 
-        # Translation key (enriched fields have one, inferred fields use suggested_name)
         if resolved.translation_key:
             self._attr_translation_key = resolved.translation_key
         else:
@@ -169,7 +147,6 @@ class TadoDynamicBridgeSensor(
         if resolved.entity_category:
             self._attr_entity_category = EntityCategory(resolved.entity_category)
 
-        # Store value_formatter name from enrichment (if source is enrichment)
         if resolved.source == "enrichment":
             from .bridge_enrichment import FIELD_ENRICHMENT
 
@@ -179,7 +156,6 @@ class TadoDynamicBridgeSensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Update sensor from coordinator bridge data."""
         bridge = self.coordinator.data.get("bridge")
         if not bridge:
             self._data_present = False
@@ -190,9 +166,7 @@ class TadoDynamicBridgeSensor(
         if value is None:
             self._data_present = False
         else:
-            # SensorDeviceClass.TIMESTAMP requires a datetime, not a
-            # raw ISO string, parse here so HA's value coercion path
-            # doesn't reject the sensor.
+            # The TIMESTAMP device class needs a datetime, not a raw ISO string.
             if getattr(self, "_attr_device_class", None) == SensorDeviceClass.TIMESTAMP and isinstance(value, str):
                 try:
                     self._attr_native_value = parse_iso_datetime(value)
@@ -225,11 +199,6 @@ class TadoDynamicBridgeSensor(
         }
 
 
-# ---------------------------------------------------------------------------
-# Bridge meta sensors: capabilities summary and schema version tracking
-# ---------------------------------------------------------------------------
-
-
 class TadoBridgeCapabilitiesSensor(
     PerEntityAvailabilityMixin,
     CoordinatorEntity["TadoDataUpdateCoordinator"],
@@ -251,7 +220,6 @@ class TadoBridgeCapabilitiesSensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Update capabilities from current bridge data."""
         bridge = self.coordinator.data.get("bridge")
         if not bridge:
             self._data_present = False
@@ -304,7 +272,6 @@ class TadoBridgeSchemaVersionSensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Detect schema changes between polls."""
         bridge = self.coordinator.data.get("bridge")
         if not bridge:
             self._data_present = False
@@ -332,8 +299,7 @@ class TadoBridgeSchemaVersionSensor(
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return schema metadata."""
-        # Cap field_paths to reduce recorder DB bloat. Full native_value
-        # (scalar count) is still exposed for schema-drift detection.
+        # field_paths is capped to limit recorder bloat; the native value still carries the full scalar count.
         return {
             "field_paths": self._current_field_paths[:_ATTR_HISTORY_CAP],
             "last_schema_change": (

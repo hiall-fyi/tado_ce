@@ -75,8 +75,9 @@ from .sensor_zone import (
     TadoHumiditySensor,
     TadoOverlaySensor,
     TadoTargetTempSensor,
-    TadoTemperatureSensor,  # Re-exported for base class
+    TadoTemperatureSensor,
 )
+from .zone_entity_adder import start_zone_entity_adder
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,7 +91,6 @@ def _create_common_zone_sensors(
     zone_type: str,
     config_manager: ConfigurationManager,
 ) -> list[SensorEntity]:
-    """Create sensors common to HEATING and AC zones."""
     sensors: list[SensorEntity] = [
         TadoTemperatureSensor(coordinator, zone_id, zone_name, zone_type),
         TadoHumiditySensor(coordinator, zone_id, zone_name, zone_type),
@@ -131,7 +131,6 @@ def _create_heating_zone_sensors(
     zones_with_heating_power: set[str],
     sensors: list[SensorEntity],
 ) -> None:
-    """Create sensors for a HEATING zone."""
     sensors.extend(
         _create_common_zone_sensors(coordinator, zone_id, zone_name, zone_type, config_manager),
     )
@@ -150,8 +149,8 @@ def _create_heating_zone_sensors(
     if not hcc:
         _LOGGER.warning(
             "Sensor: zone %s reports heating power but the heating "
-            "cycle coordinator hasn't started yet, thermal analytics "
-            "sensors will be created on the next reload",
+            "cycle coordinator is not running, so no thermal analytics "
+            "sensors are created for it",
             zone_name,
         )
         return
@@ -174,7 +173,6 @@ def _create_hot_water_sensors(
     has_temperature: bool,
     sensors: list[SensorEntity],
 ) -> None:
-    """Create sensors for a HOT_WATER zone."""
     if has_temperature:
         sensors.append(TadoTemperatureSensor(coordinator, zone_id, zone_name, zone_type))
     sensors.append(TadoOverlaySensor(coordinator, zone_id, zone_name, zone_type))
@@ -186,8 +184,8 @@ def _create_zone_sensors(
     config_manager: Any,
     zone_names: dict[str, str],
     sensors: list[SensorEntity],
+    zone_ids: frozenset[str] | None = None,
 ) -> None:
-    """Create all zone-level sensors from zone data."""
     zones_data = data_loader.load_zones_file()
     zones_info = data_loader.load_zones_info_file()
 
@@ -212,6 +210,8 @@ def _create_zone_sensors(
         )
 
     for zone_id, zone_data in zone_states.items():
+        if zone_ids is not None and zone_id not in zone_ids:
+            continue
         zone_type = zone_types.get(zone_id, "")
         zone_name = zone_names.get(zone_id, f"Zone {zone_id}")
 
@@ -231,8 +231,11 @@ def _create_zone_sensors(
             _create_hot_water_sensors(coordinator, zone_id, zone_name, zone_type, has_temperature, sensors)
 
 
+def _entity_zone_ids(entities: list[SensorEntity]) -> set[str]:
+    return {zone_id for entity in entities if isinstance(zone_id := getattr(entity, "_zone_id", None), str)}
+
+
 def _zone_priority(item: tuple[Any, ...]) -> int:
-    """Return the priority order for zone sensor creation."""
     zt = item[2]
     if zt == "HEATING":
         return 0
@@ -244,7 +247,6 @@ def _zone_priority(item: tuple[Any, ...]) -> int:
 def _build_device_zone_map(
     zones_info: list[dict[str, Any]],
 ) -> dict[str, list[tuple[str, str, str, dict[str, Any]]]]:
-    """Build a mapping from device serial to zone info tuples."""
     device_zones: dict[str, list[tuple[str, str, str, dict[str, Any]]]] = {}
     for zone in zones_info:
         zone_id = str(zone.get("id"))
@@ -263,19 +265,24 @@ def _create_device_sensors(
     coordinator: TadoDataUpdateCoordinator,
     data_loader: Any,
     sensors: list[SensorEntity],
+    zone_ids: frozenset[str] | None = None,
+    serial_zones: dict[str, str] | None = None,
 ) -> None:
-    """Create device-level battery sensors (connection is a binary_sensor, created separately)."""
     zones_info = data_loader.load_zones_info_file()
     if not zones_info:
         return
 
     device_zones = _build_device_zone_map(zones_info)
+    built = serial_zones if serial_zones is not None else {}
 
-    for zone_list in device_zones.values():
+    for serial, zone_list in device_zones.items():
         zone_list.sort(key=_zone_priority)
         zone_id, zone_name, zone_type, device = zone_list[0]
+        if serial in built or (zone_ids is not None and zone_id not in zone_ids):
+            continue
 
         if "batteryState" in device:
+            built[serial] = zone_id
             sensors.append(
                 TadoBatterySensor(coordinator, zone_id, zone_name, zone_type, device, zones_info),
             )
@@ -287,7 +294,7 @@ def _create_bridge_sensors(
     bridge_serial: str,
     sensors: list[SensorEntity],
 ) -> None:
-    """Create bridge dynamic discovery sensors and meta sensors."""
+    # Only setup calls this, so bridge data that lands later waits for a reload.
     if bridge_data:
         from .bridge_discovery import flatten_response, resolve_entities
         from .bridge_enrichment import FIELD_ENRICHMENT
@@ -307,9 +314,7 @@ def _create_bridge_sensors(
             bridge_sensor_count, len(fields),
         )
 
-    # Meta sensors are always created once bridge credentials are
-    # present, even before the first bridge poll lands; they expose
-    # the capability / schema version state machine to users.
+    # Meta sensors are created even before the first bridge poll lands.
     from .sensor_bridge import (
         TadoBridgeCapabilitiesSensor,
         TadoBridgeSchemaVersionSensor,
@@ -343,6 +348,8 @@ async def async_setup_entry(
     zone_names = {str(z.get("id")): z.get("name", f"Zone {z.get('id')}") for z in zones_info}
 
     sensors: list[SensorEntity] = []
+    serial_zones: dict[str, str] = {}
+    zone_phase_rooms: set[str] = set()
 
     sensors.append(TadoHomeIdSensor(coordinator))
     sensors.append(TadoApiUsageSensor(coordinator))
@@ -360,7 +367,8 @@ async def async_setup_entry(
     sensors.append(TadoDataAgeSensor(coordinator))
     sensors.append(TadoHomeInsightsSensor(coordinator))
 
-    if await hass.async_add_executor_job(_has_boiler_flow_temperature_data, data_loader, config_manager):
+    boiler_flow_created = await hass.async_add_executor_job(_has_boiler_flow_temperature_data, data_loader, config_manager)
+    if boiler_flow_created:
         _LOGGER.debug(
             "Sensor: boiler flow temperature available, creating "
             "TadoBoilerFlowTemperatureSensor",
@@ -369,52 +377,56 @@ async def async_setup_entry(
     else:
         _LOGGER.debug(
             "Sensor: no boiler flow temperature in zone data, boiler "
-            "flow sensor not created (requires an OpenTherm boiler)",
+            "flow sensor not created (no flow temperature in the zone data read at setup)",
         )
 
-    # Weather sensors (optional)
     if config_manager.get_weather_enabled():
         sensors.append(TadoOutsideTemperatureSensor(coordinator))
         sensors.append(TadoSolarIntensitySensor(coordinator))
         sensors.append(TadoWeatherStateSensor(coordinator))
 
-    # HomeKit savings sensors (optional)
     if config_manager.get_homekit_enabled():
         sensors.append(TadoHomekitReadsSavedSensor(coordinator))
         sensors.append(TadoHomekitWritesSavedSensor(coordinator))
 
+    first_build_failed = False
+    zone_start = len(sensors)
+    zone_phase_sensors: list[SensorEntity] = []
     try:
         await hass.async_add_executor_job(
             _create_zone_sensors, coordinator, data_loader, config_manager, zone_names, sensors,
         )
+        zone_phase_sensors = sensors[zone_start:]
+        zone_phase_rooms.update(_entity_zone_ids(zone_phase_sensors))
     except Exception:
+        # Broad on purpose: zone sensors are skipped for now so the other sensors still load, a later poll adds them.
+        first_build_failed = True
+        del sensors[zone_start:]
         _LOGGER.warning(
             "Sensor: could not parse zone list while creating zone "
-            "sensors, zone-level sensors will retry on the next "
-            "reload",
+            "sensors, the missing sensors are added by a later poll",
             exc_info=True,
         )
 
     try:
         await hass.async_add_executor_job(
-            _create_device_sensors, coordinator, data_loader, sensors,
+            _create_device_sensors, coordinator, data_loader, sensors, None, serial_zones,
         )
     except Exception as e:
+        # Broad on purpose: battery sensors are skipped for now so the other sensors still load, a later poll adds them.
+        first_build_failed = True
         _LOGGER.warning(
             "Sensor: could not parse device list while creating "
-            "battery sensors (%s), battery sensors will retry on "
-            "the next reload",
+            "battery sensors (%s), the missing sensors are added by a later poll",
             e,
         )
 
-    # Bridge sensors (dynamic discovery)
     bridge_serial = entry.options.get("bridge_serial")
     bridge_auth_key = entry.options.get("bridge_auth_key")
     if bridge_serial and bridge_auth_key and config_manager.get_bridge_enabled():
         bridge_data = coordinator.data.get("bridge")
         _create_bridge_sensors(coordinator, bridge_data, bridge_serial, sensors)
 
-    # Weather Compensation sensors (requires bridge + wc_enabled)
     if config_manager.get_wc_enabled() and coordinator.bridge_api_client:
         from .sensor_weather_compensation import (
             TadoWeatherCompensationStatusSensor,
@@ -430,11 +442,50 @@ async def async_setup_entry(
     async_add_entities(sensors, True)
     _LOGGER.info("Sensor: created %d sensor entity(ies)", len(sensors))
 
+    boiler_flow = {"created": boiler_flow_created}
+    boiler_rooms: set[str] = set()
+
+    async def build_room_sensors(zone_ids: frozenset[str]) -> list[SensorEntity]:
+        names = {str(z.get("id")): z.get("name", f"Zone {z.get('id')}") for z in coordinator.data.get("zones_info") or []}
+        room_sensors: list[SensorEntity] = []
+        pending = dict(serial_zones)
+        zone_todo = zone_ids - zone_phase_rooms
+        if zone_todo:
+            await hass.async_add_executor_job(
+                _create_zone_sensors, coordinator, data_loader, config_manager, names, room_sensors, zone_todo,
+            )
+        await hass.async_add_executor_job(_create_device_sensors, coordinator, data_loader, room_sensors, zone_ids, pending)
+        if not boiler_flow["created"] and await hass.async_add_executor_job(
+            _has_boiler_flow_temperature_data, data_loader, config_manager,
+        ):
+            room_sensors.append(TadoBoilerFlowTemperatureSensor(coordinator))
+            boiler_flow["created"] = True
+            boiler_rooms.update(zone_ids)
+        serial_zones.update(pending)
+        return room_sensors
+
+    setup_serials = set(serial_zones)
+
+    def remove_room_setup_state(zone_id: str) -> None:
+        setup_serials.difference_update([s for s, z in serial_zones.items() if z == zone_id])
+        zone_phase_rooms.discard(zone_id)
+
+    def forget_room_serials(zone_id: str) -> None:
+        for serial in [s for s, z in serial_zones.items() if z == zone_id and s not in setup_serials]:
+            del serial_zones[serial]
+        if zone_id in boiler_rooms:
+            boiler_rooms.discard(zone_id)
+            boiler_flow["created"] = zone_id in adder.known
+
+    adder = start_zone_entity_adder(
+        hass, entry, coordinator, async_add_entities, build_room_sensors, "Sensor", () if first_build_failed else zone_phase_sensors,
+        on_forget=forget_room_serials, known_from_data=not first_build_failed, on_remove=remove_room_setup_state,
+    )
+
 
 def _has_boiler_flow_temperature_data(
     data_loader: DataLoader, config_manager: ConfigurationManager,
 ) -> bool:
-    """Return True when a zone reports boilerFlowTemperature, or an external entity is bound."""
     if config_manager.get_boiler_flow_temp_entity():
         return True
 
@@ -457,6 +508,7 @@ def _has_boiler_flow_temperature_data(
 
         return False
     except Exception as e:
+        # Broad on purpose: the boiler flow sensor is optional, the base sensors still work without it.
         _LOGGER.debug(
             "Sensor: could not probe zone data for boiler flow "
             "temperature (%s), boiler flow sensor not created",

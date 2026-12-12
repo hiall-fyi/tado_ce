@@ -1,4 +1,4 @@
-# Tado CE — Entity Reference (v5.0.0-beta.2)
+# Tado CE — Entity Reference (v5.0.0-beta.3)
 
 A catalogue of every entity Tado CE creates, with the exact `entity_id` you'll see in your install.
 
@@ -8,9 +8,9 @@ The exact count depends on which features you've enabled and what your hardware 
 
 Three concepts that get conflated, but aren't the same thing:
 
-- **`unique_id`** — internal stable identifier, hardcoded in the integration. Never changes after install. You don't see this; HA uses it to match entities to the registry across restarts.
-- **`entity_id`** — the slug you use in automations and YAML (`climate.lounge`, `sensor.tado_ce_hub_api_usage`). Set when the entity is **first created**. Once written to the registry, HA never auto-renames it, even if the friendly name later changes. You can rename it yourself in **Settings → Devices**.
-- **Friendly name** — the label shown in the UI. Code-driven via `strings.json`, so a single release can change it for everyone.
+- **`unique_id`**: internal stable identifier, hardcoded in the integration. Never changes after install. You don't see this; HA uses it to match entities to the registry across restarts.
+- **`entity_id`**: the slug you use in automations and YAML (`climate.lounge`, `sensor.tado_ce_hub_api_usage`). Set when the entity is **first created**. Once written to the registry, HA never auto-renames it, even if the friendly name later changes. You can rename it yourself in **Settings → Devices**.
+- **Friendly name**: the label shown in the UI. Code-driven via `strings.json`, so a single release can change it for everyone.
 
 This document focuses on `entity_id`, because that's the one that ends up in your YAML.
 
@@ -23,7 +23,7 @@ Tado CE's entity naming has two eras that still matter, and `entity_id` is stick
 
 Anyone who installed earlier kept their original `entity_id` slugs through every upgrade. Settings → Devices in HA is the authoritative source for any individual install.
 
-**A note on Home Assistant 2026.6+.** From HA 2026.6, Home Assistant prefixes the **area name** to a newly-created entity's slug, on top of the device name. When a zone's device sits in an area of the same name (the usual Tado layout, e.g. a "Lounge" device in a "Lounge" area), the room name ends up twice: `sensor.lounge_lounge_temperature` instead of `sensor.lounge_temperature`. This is a Home Assistant change, not a Tado CE one, and it only affects entities created **fresh** on 2026.6 or later. Existing installs are unaffected, since `entity_id` is fixed the day an entity is first created. The friendly name stays correct either way; only the slug reads oddly. You can rename any slug under Settings → Devices. The slugs in the tables below assume the pre-2026.6 behaviour.
+**A note on Home Assistant 2026.6+.** From HA 2026.6, Home Assistant prefixes the **area name** to a newly-created entity's slug, on top of the device name. When a zone's device sits in an area of the same name (the usual Tado layout, e.g. a "Lounge" device in a "Lounge" area), the room name ends up twice: `sensor.lounge_lounge_temperature` instead of `sensor.lounge_temperature`. This is a Home Assistant change, not a Tado CE one, and it only affects entities created **fresh** on 2026.6 or later. Existing installs are unaffected, since `entity_id` is fixed the day an entity is first created. The friendly name stays correct either way; only the slug reads oddly. You can rename any slug under Settings → Devices. An entity that a later release adds to an existing install, such as Early Start Active in v5.0.0-beta.3, counts as created fresh. The slugs in the tables below assume the pre-2026.6 behaviour.
 
 The tables below show the slug a **fresh installer** gets on v4.0 or later. Existing installs keep whichever slug the entity got the day it was first created, even if the friendly name has since changed.
 
@@ -33,9 +33,9 @@ The tables below show the slug a **fresh installer** gets on v4.0 or later. Exis
 - **Device serial** placeholder `SU1234`. Substitute your TRV / zone serial.
 - **Mobile device** placeholder `{device_name}`. Substitute the device name in your Tado app.
 - **CE column markers:**
-  - `✓` — CE-exclusive, not in HA's built-in Tado integration.
-  - `⬆` — enhanced version of a feature the built-in HA integration already has.
-  - blank — present in both integrations.
+  - `✓`: CE-exclusive, not in HA's built-in Tado integration.
+  - `⬆`: enhanced version of a feature the built-in HA integration already has.
+  - blank: present in both integrations.
 
 ---
 
@@ -68,13 +68,15 @@ Diagnostic sensors attached to the Tado CE Hub device. Most are disabled by defa
 
 The HomeKit savings counters were added in v4.0.0 alongside HomeKit local control. They reset when your API quota resets.
 
+The API Usage sensor also carries a `cloud_health` attribute that says how Tado's cloud is answering. Its `state` is `ok`, `backoff`, `unreachable`, `blocked` or `auth_failed`, with `backoff_until`, `backoff_active`, `unreachable_since`, `blocked_since` and `auth_failed_since` showing when and until when, and `quota_level` is `ok`, `low`, `reserve` or `empty` (no value until the daily count is known).
+
 ---
 
 ## Hub Binary Sensors
 
 | Function | CE? | Friendly Name | Fresh install entity_id |
 |---|---|---|---|
-| Geofencing (home/away) | ✓ | Geofencing | `binary_sensor.tado_ce_hub_geofencing` |
+| Geofencing (home/away) |  | Geofencing | `binary_sensor.tado_ce_hub_geofencing` |
 | HomeKit local control status | ✓ | HomeKit | `binary_sensor.tado_ce_hub_homekit` |
 | Internet Bridge connectivity | ✓ | Bridge | `binary_sensor.tado_ce_hub_bridge` |
 
@@ -91,7 +93,7 @@ The HomeKit sensor exposes attributes for uptime, reconnect count, and write per
 | Resume all schedules | ✓ | Resume All Schedules | `button.tado_ce_hub_resume_all_schedules` |
 | Refresh zone capabilities | ✓ | Refresh Zone Capabilities | `button.tado_ce_hub_refresh_ac_capabilities` |
 | Presence mode | ✓ | Presence Mode | `select.tado_ce_hub_presence_mode` |
-| Overlay mode | ✓ | Override duration | `select.tado_ce_hub_overlay_mode` (a fresh English v5.0.0 install gets `select.tado_ce_hub_override_duration`) |
+| Override duration (was Overlay mode) | ✓ | Override duration | `select.tado_ce_hub_overlay_mode` (a fresh English v5.0.0 install gets `select.tado_ce_hub_override_duration`) |
 | Overlay timer duration | ✓ | Override timer (named Overlay Timer before v5.0.0) | `select.tado_ce_hub_overlay_timer` (a fresh English v5.0.0 install gets `select.tado_ce_hub_override_timer`) |
 
 The two button friendly names were lengthened in v4.0.1 (`Resume All` → `Resume All Schedules`, `Refresh AC` → `Refresh AC Capabilities`). Existing installs kept the old slug; only fresh v4.0.1+ installers picked up the longer name.
@@ -191,7 +193,7 @@ Six sensors per zone, all CE-exclusive, all diagnostic.
 | Absolute humidity | Absolute Humidity (v4.5.0+) | `sensor.lounge_absolute_humidity` |
 | Comfort level | Comfort Level | `sensor.lounge_comfort_level` |
 
-**Mold Risk vs Mold Risk Indicator** — these aren't duplicates. The text sensor's state is the risk level (`Critical` / `High` / `Medium` / `Low` / `None`); the numeric sensor's state is surface relative humidity (0–100%) for HA history graphs and threshold automations. The numeric sensor was renamed from "Mold Risk %" to "Mold Risk Indicator" in v4.0.1, which also fixed an earlier slug collision (HA's slugify dropped the `%`, so a fresh install gave the second entity an `_2` suffix); its slug is now `mold_risk_pct`.
+**Mold Risk vs Mold Risk Indicator.** These aren't duplicates. The text sensor's state is the risk level (`Critical` / `High` / `Medium` / `Low` / `None`); the numeric sensor's state is surface relative humidity (0–100%) for HA history graphs and threshold automations. The numeric sensor was renamed from "Mold Risk %" to "Mold Risk Indicator" in v4.0.1, which also fixed an earlier slug collision (HA's slugify dropped the `%`, so a fresh install gave the second entity an `_2` suffix); its slug is now `mold_risk_pct`.
 
 ---
 
@@ -223,6 +225,7 @@ Six sensors per heating zone, all CE-exclusive, all disabled by default.
 | Function | CE? | Friendly Name | Fresh install entity_id |
 |---|---|---|---|
 | Open window detected |  | Window | `binary_sensor.lounge_window` |
+| Room is preheating (Early Start) |  | Early Start Active | `binary_sensor.lounge_early_start_active` |
 | Preheat trigger | ✓ | Preheat Now | `binary_sensor.lounge_preheat_now` |
 | Hot water power | ✓ | Power | `binary_sensor.lounge_power` |
 
@@ -257,12 +260,12 @@ One climate or water heater entity per zone.
 
 ### Smart Valve Control attributes (heating zones only)
 
-Smart Valve Control and Offset Sync (both v4.0.0+) don't create dedicated entities. They expose state via attributes on each heating zone's climate entity. Dashboards (e.g. Pulse Card) read these directly.
+Smart Valve Control (v4.0.0+, in its Offset Sync and Valve Target modes) doesn't create dedicated entities. They expose state via attributes on each heating zone's climate entity. Dashboards (e.g. Pulse Card) read these directly.
 
 | Attribute | Present when | Value |
 |---|---|---|
 | `valve_control_enabled` | Valve Target mode is configured | `true` |
-| `valve_control_active` | SVC configured | `true` while compensating, `false` when paused after a manual write or deactivated |
+| `valve_control_active` | Offset Sync or Valve Target mode is configured | `true` while compensating, `false` when paused after a manual write or deactivated |
 | `valve_control_backed_off` | Valve Target mode + BACKED_OFF state | `true` while the controller has yielded to a manual override (cleared on the next schedule block change) |
 | `valve_control_mode` | Offset Sync configured | `"offset_sync"` |
 | `valve_target` | Valve Target mode + currently writing | Current TRV target temperature (°C, rounded to 0.1) |
@@ -271,7 +274,7 @@ Smart Valve Control and Offset Sync (both v4.0.0+) don't create dedicated entiti
 | `offset_clamped` | `offset_celsius` present and at least one Offset Sync write has run | `true` if the last write hit Tado's -9.9 to +10°C clamp |
 | `offset_clamp_direction` | Same as `offset_clamped` | `"none"` / `"hit_max"` / `"hit_min"` |
 
-Configure SVC per zone under **Settings → Tado CE → Configure → Zone Configuration → External Sensors and Valve Control → Smart Valve Control Mode**.
+Configure Smart Valve Control per zone under **Settings → Tado CE → Configure → Zone Configuration → External Sensors and Valve Control → Smart Valve Control Mode**.
 
 ### Held change attributes (heating zones only)
 
@@ -295,7 +298,7 @@ When `offset_clamped: true` appears, the physical gap between your external sens
 | Early start | ⬆ | Early Start | `switch.lounge_early_start` |
 | Child lock |  | Child Lock | `switch.lounge_child_lock` |
 
-HA's built-in Tado integration exposes early start as a read-only binary sensor; CE provides a controllable switch.
+HA's built-in Tado integration exposes early start as a read-only binary sensor, and Tado CE has the same one as Early Start Active under Zone Binary Sensors; CE also provides a controllable switch.
 
 ---
 
@@ -305,11 +308,12 @@ HA's built-in Tado integration exposes early start as a read-only binary sensor;
 |---|---|---|---|
 | Timer buttons | ✓ | `{duration}min Timer` (e.g. "30min Timer") | `button.lounge_30min_timer` |
 | Refresh schedule | ✓ | Refresh Schedule | `button.lounge_refresh_schedule` |
+| Resume schedule (AC rooms only) | ✓ | Resume Schedule | `button.office_resume_schedule` |
 | Boost | ⬆ | Boost | `button.lounge_boost` |
 | Smart boost | ✓ | Smart Boost | `button.lounge_smart_boost` |
 | Identify (v4.1.0-beta.3+) | ✓ | Identify | `button.lounge_identify` |
 
-Boost replicates the Tado app's boost feature (25°C for 30min). HA's built-in integration doesn't expose this. Smart Boost is CE-exclusive, using thermal analytics to calculate optimal duration.
+Boost replicates the Tado app's boost feature (25°C for 30min). HA's built-in integration has no Boost button, only the `set_climate_timer` service. Smart Boost is CE-exclusive, using thermal analytics to calculate optimal duration.
 
 The Identify button (added v4.1.0-beta.3) lives on the zone device and uses the `button.{zone}_identify` shape (e.g. `button.lounge_identify`). A zone with more than one TRV gets one button per device, disambiguated by a device-type suffix, so the second resolves as `button.{zone}_identify_{device_type}` (e.g. `button.lounge_identify_va02`). Its slug is pinned, so unlike most entities it stays single-prefixed even on a fresh HA 2026.6+ install (see the note above). It flashes the device's LED locally over HomeKit when the bridge is connected, falling back to the cloud `identify_device` service otherwise.
 
@@ -327,7 +331,7 @@ Each calendar's name is the calendar device's name, "Heating Schedule", plus the
 
 ## Zone Config
 
-Per-zone configuration entities (heat emitter, UFH buffer, adaptive preheat, smart comfort, window type, overlay mode, overlay timer, min/max temp, temp offset, surface offset) are not created as entities. Those settings live in the Options Flow under **Settings → Tado CE → Configure → Zone Configuration**.
+Per-zone configuration entities (heat emitter, UFH buffer, adaptive preheat, smart comfort, window type, override behaviour, timer length, min/max temp, temp offset, surface offset) are not created as entities. Those settings live in the Options Flow under **Settings → Tado CE → Configure → Zone Configuration**.
 
 One per-zone config entity exists, added in v4.2.0:
 
@@ -374,7 +378,7 @@ Requires the Internet Bridge enabled and Weather Compensation turned on under **
 | Zone Sensors — Environment | 6 | — | 6 | 0 |
 | Zone Sensors — Thermal Analytics | 6 | — | 6 | 0 |
 | Zone Sensors — Insights | 1 | — | 1 | 0 |
-| Zone Binary Sensors | 2 (+1 per HOT_WATER zone) | — | 1 | 1 |
+| Zone Binary Sensors | 3 (+1 per HOT_WATER zone) | — | 1 | 2 |
 | Device Sensors | 1 sensor + 1 binary per device | — | 0 | 2 |
 | Climate / Water Heater | 1 climate or 1 water_heater | — | 0 | 1 |
 | Zone Switches | 2 | — | 0 | 2 |

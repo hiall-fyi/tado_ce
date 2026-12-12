@@ -13,6 +13,7 @@ Thank you to everyone who supported the project through [Buy Me a Coffee](https:
 | ☕☕☕☕☕☕☕☕ | [@ChrisMarriott38](https://github.com/ChrisMarriott38) |
 | ☕☕☕☕☕☕ | [@hapklaar](https://github.com/hapklaar), [@jeverley](https://github.com/jeverley), [@Prodeguerriero](https://github.com/Prodeguerriero) |
 | ☕☕☕☕☕ | Marcel v.H., [@rodneyha](https://github.com/rodneyha), [@UKICS](https://github.com/UKICS), [@wisskid](https://github.com/wisskid) |
+| ☕☕☕☕ | [@kamilvanbuuren](https://github.com/kamilvanbuuren) |
 | ☕☕ | Arnaud L., [@FerranMartin](https://github.com/FerranMartin), [@janchrillesen](https://github.com/janchrillesen), [@jeromewir](https://github.com/jeromewir), Luke R., [@marcovn](https://github.com/marcovn), [@ratormat](https://github.com/ratormat), [@Saughassy](https://github.com/Saughassy), Sebastian M., [@sknapek](https://github.com/sknapek), Vit P. |
 | ☕ | Alby T., Bernhard S., kottrupk, [@lsnijder94](https://github.com/lsnijder94), [@MathiasB112](https://github.com/MathiasB112), Philipp H. |
 
@@ -26,6 +27,13 @@ Community members who sent an actual patch, not just a report — reviewed and e
 - **[@Flavien](https://github.com/Flavien)** — [PR #330](https://github.com/hiall-fyi/tado_ce/pull/330), three HomeKit sync fixes for v4.3.2, two shipped as written.
 - **[@hacker4257](https://github.com/hacker4257)** — [PR #132](https://github.com/hiall-fyi/tado_ce/pull/132), the API call history directory fix for v2.2.0.
 
+## 🌐 Translation Contributors
+
+Community members who wrote or reviewed Tado CE's text in their own language.
+
+- **[@JelleKoster](https://github.com/JelleKoster)** — [PR #430](https://github.com/hiall-fyi/tado_ce/pull/430), a review of the whole Dutch translation and of the v5.0.0 strings, for v5.0.0-beta.3. It changed 51 strings, most of them taken as he wrote them, and his commit is in the history. In the thread he also answered six questions about Dutch wording, such as the separator in `Tado-modus`, sentence case for the device attributes, `verversen` over `vernieuwen`, why `Vermogen` reads as wattage and not as on and off, and how people say triple glazing, and his answers shaped the final text.
+- **[@jokinzengotita](https://github.com/jokinzengotita)** — [PR #435](https://github.com/hiall-fyi/tado_ce/pull/435), first sent as [PR #434](https://github.com/hiall-fyi/tado_ce/pull/434), the complete Basque translation, all 839 strings, for v5.0.0-beta.3. He did the setup and options screens first and the rest from the beta.3 English the same day, and checked the placeholders, link targets and line breaks against it.
+
 ---
 
 ## Per-Version Credits
@@ -35,6 +43,7 @@ Community contributors who helped shape each release through bug reports, featur
 ### v5.0.0
 
 - **[@apilone](https://github.com/apilone)** — Asked for a way to switch a room's active timetable from Home Assistant ([#414](https://github.com/hiall-fyi/tado_ce/issues/414)), with the case he runs it for: his rooms follow the Mon-Fri, Sat, Sun timetable, the unused Mon-Sun timetable holds the holiday blocks, and an automation switches a room over on a public holiday and back the next day. That is the `tado_ce.set_climate_active_timetable` service in 5.0.0-beta.2.
+- **[@apilone](https://github.com/apilone)** — Measured what the hourly device offset read costs on his home, about 240 calls a day out of about 845 in all, with ten devices and HomeKit connected, and pointed out that Offset Sync's own readback already keeps those offsets current ([#417](https://github.com/hiall-fyi/tado_ce/issues/417)). He posted the patch he had run since 14 November and a day of hourly call counts. The shipped code reads offsets on the same schedule as his proposal (once after a start, then once a day after local midnight, with a retry for a room missing from the cache), but it is not his patch. The daily read is the default for every room instead of an option, and the drift refresh keeps its 30 minute floor instead of his 3 hours. That change is in 5.0.0-beta.3.
 - **[@dragorex71](https://github.com/dragorex71)** — Reported that a zone switched off by Away mode showed the scheduled temperature on the card while the Tado app showed Anti freeze ([#390](https://github.com/hiall-fyi/tado_ce/issues/390)). The debug line he pasted from his Piano Notte zone is what settled it: Tado sends no target temperature at all for a zone that is off without a manual override, so the number on the card was one Tado CE had picked from the schedule. That is why an off heating zone now shows the 5°C frost temperature instead.
 - **[@dimitri-frank](https://github.com/dimitri-frank)** — Hit the same mismatch on his own setup (HomeKit with presence mode synchronisation, Away mode on v4.5.0), where the card kept showing the scheduled 20°C while the app showed 5°C frost protection and the boiler was not being asked to heat. A second report from another home is what showed this was how Tado CE treated every zone off under its schedule or Away, not something particular to one zone.
 
@@ -44,6 +53,9 @@ Community contributors who helped shape each release through bug reports, featur
 - **[@Sven-kilian](https://github.com/Sven-kilian)** — Confirmed on a second BR02 system that the bridge's `boilerMaxOutputTemperature` endpoint answers (40) and that the cloud setting runs from 30 to 80 ([#187](https://github.com/hiall-fyi/tado_ce/issues/187)).
 - **[@moggy83](https://github.com/moggy83)** — Kept the HomeKit side of discussion [#377](https://github.com/hiall-fyi/tado_ce/discussions/377) going with timestamped captures from a home where several rooms change at once: five rooms' confirmation windows expiring at the same poll with each change sent again, one room's writes rejected by the bridge, and a confirming refresh that only arrived about 37 seconds after a change. Those are why the check on a HomeKit change now waits about 90 seconds instead of 17, and why one room's failing writes no longer move the other rooms onto the cloud.
 - **[@owillems](https://github.com/owillems)** — Traced the second half of [#387](https://github.com/hiall-fyi/tado_ce/issues/387) as well as the first: the refresh Tado CE makes 15 seconds after a change from Home Assistant was thrown away for the zone that had just been written to, because that zone counted as fresh for 17 seconds, so the card kept its expected values until the next regular poll, up to 30 minutes later with those settings. A refresh that started after the change is now used.
+
+- **[@oscahie](https://github.com/oscahie)** — Reported that Tado CE had no icon for a room that is preheating, which the built-in Tado integration has, and that the Early Start switches all showed Off after a restart ([#405](https://github.com/hiall-fyi/tado_ce/issues/405)). When the indicator could not be built without a real value, he caught the `preparation` block of a heating room while it preheated, then checked a second room and looked again 8 minutes after the end, when every room was back to null. His captures are what the Early Start Active sensor is built from, and they showed that a thermostat-led room and a valve-only room report the same data.
+- **[@kamilvanbuuren](https://github.com/kamilvanbuuren)** — Reported that two rooms started heating too late and showed a Confidence of 100% ([Discussion 422](https://github.com/hiall-fyi/tado_ce/discussions/422)), then kept the thread going over several days with screenshots, the sensor values and the Preheat Advisor attributes of both rooms. The Heating Rate of 20.26 and 28.79 °C/h he posted, far more than a radiator room manages, is what showed that short top-up runs were being averaged into the Heating Rate and the Thermal Inertia, and that is now fixed. He is also collecting the heating run log lines that will show why the start time is still too late.
 
 ### v4.6.0
 

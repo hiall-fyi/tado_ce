@@ -1,9 +1,12 @@
-"""Tado CE heating-cycle analyser: derive inertia + rate + preheat-time from completed cycles."""
+"""Derive inertia, heating rate, minutes per degree and confidence from completed heating cycles."""
 
 from __future__ import annotations
 
 import logging
+import statistics
 from typing import TYPE_CHECKING, Any
+
+from .heating_models import MIN_PREHEAT_RISE
 
 if TYPE_CHECKING:
     from .heating_models import HeatingCycle
@@ -19,9 +22,7 @@ class HeatingCycleAnalyzer:
 
     def analyze_cycles(self, cycles: list[HeatingCycle]) -> dict[str, Any] | None:
         """Analyze completed cycles and return metrics, or None if insufficient data."""
-        # Valid = completed, real heating happened, positive
-        # delta. The 0.1°C floor filters cycles that finished
-        # the moment they started (e.g. setpoint matched current).
+        # The 0.1°C floor drops cycles that finished the moment they started, for example a setpoint that matched the current temperature.
         valid_cycles = [
             c
             for c in cycles
@@ -40,50 +41,47 @@ class HeatingCycleAnalyzer:
             )
             return None
 
-        # Calculate metrics
         inertia_times = []
-        heating_rates = []
+        samples: list[tuple[float, float, float, float]] = []
 
+        # A top-up run (rise under MIN_PREHEAT_RISE) counts for none of the metrics.
         for cycle in valid_cycles:
-            # Inertia time (minutes)
-            if cycle.first_rise_time and cycle.start_time:
-                inertia_minutes = (cycle.first_rise_time - cycle.start_time).total_seconds() / 60
-                inertia_times.append(inertia_minutes)
-
-            # Heating rate (°C/h)
             if cycle.end_time and cycle.start_temp is not None:
                 duration_hours = (cycle.end_time - cycle.start_time).total_seconds() / 3600
                 temp_delta = cycle.target_temp - cycle.start_temp
-                # Only include positive heating rates
-                if duration_hours > 0 and temp_delta > 0:
-                    rate = temp_delta / duration_hours
-                    heating_rates.append(rate)
+                if duration_hours > 0 and temp_delta > 0 and round(temp_delta, 2) >= MIN_PREHEAT_RISE:
+                    duration_minutes = duration_hours * 60
+                    samples.append(
+                        (
+                            cycle.start_temp,
+                            cycle.target_temp,
+                            duration_minutes,
+                            duration_minutes / temp_delta,
+                        )
+                    )
+                    if cycle.first_rise_time and cycle.start_time:
+                        inertia_times.append((cycle.first_rise_time - cycle.start_time).total_seconds() / 60)
 
-        if not inertia_times or not heating_rates:
+        if not inertia_times:
             _LOGGER.debug(
                 "Heating Analyzer: cycles passed filtering but no "
-                "inertia / rate values were extractable, returning "
+                "inertia values were extractable, returning "
                 "None",
             )
             return None
 
-        # Calculate averages
         avg_inertia = sum(inertia_times) / len(inertia_times)
-        avg_heating_rate = sum(heating_rates) / len(heating_rates)
-
-        # Confidence score (0.0-1.0) based on cycle count and consistency
-        confidence = self._calculate_confidence(
-            len(cycles),
-            inertia_times,
-            heating_rates,
-        )
+        median_minutes_per_degree = statistics.median(s[3] for s in samples)
+        confidence = self._backtest_confidence(samples)
 
         return {
             "inertia_time": round(avg_inertia, 1),  # minutes
-            "heating_rate": round(avg_heating_rate, 2),  # °C/h
-            "confidence_score": round(confidence, 2),  # 0.0-1.0
+            "heating_rate": round(60 / median_minutes_per_degree, 2),  # °C/h
+            "minutes_per_degree": round(median_minutes_per_degree, 2),
+            "confidence_score": confidence,  # 0.0-1.0 or None
             "cycle_count": len(cycles),
             "completed_count": len(cycles),
+            "real_cycle_count": len(samples),
         }
 
     def estimate_preheat_time(
@@ -92,79 +90,32 @@ class HeatingCycleAnalyzer:
         target_temp: float,
         metrics: dict[str, Any],
     ) -> float | None:
-        """Estimate preheat time to reach target temperature in minutes (None if insufficient data)."""
+        """Estimate preheat minutes as the deficit times the room's median minutes per degree, or None without that figure."""
         if not metrics:
+            return None
+
+        minutes_per_degree: float | None = metrics.get("minutes_per_degree")
+        if minutes_per_degree is None or minutes_per_degree <= 0:
             return None
 
         if target_temp <= current_temp:
             return 0.0
 
-        inertia_time = metrics["inertia_time"]
-        heating_rate = metrics["heating_rate"]
+        return round((target_temp - current_temp) * minutes_per_degree, 1)
 
-        if heating_rate is None or inertia_time is None:
+    def _backtest_confidence(self, samples: list[tuple[float, float, float, float]]) -> float | None:
+        if len(samples) < 5:
             return None
 
-        if heating_rate <= 0:
-            _LOGGER.debug(
-                "Heating Analyzer: heating_rate %.3f °C/h is "
-                "non-positive, preheat estimation skipped",
-                heating_rate,
+        errors = []
+        for index, (start_temp, target_temp, duration_minutes, _) in enumerate(samples):
+            others = [s[3] for i, s in enumerate(samples) if i != index]
+            predicted = self.estimate_preheat_time(
+                start_temp, target_temp, {"minutes_per_degree": statistics.median(others)}
             )
+            if predicted is not None:
+                errors.append(abs(predicted - duration_minutes) / duration_minutes)
+
+        if not errors:
             return None
-
-        # Preheat time = Inertia time + (ΔT / heating rate)
-        # Convert rate from °C/h to °C/min for consistent minute-based calculation
-        temp_delta = target_temp - current_temp
-        rate_per_min = heating_rate / 60
-        heating_time = temp_delta / rate_per_min
-        total_time = inertia_time + heating_time
-
-        return round(total_time, 1)  # type: ignore[no-any-return]
-
-    def _calculate_confidence(
-        self,
-        cycle_count: int,
-        inertia_times: list[float],
-        heating_rates: list[float],
-    ) -> float:
-        """Calculate confidence score based on data quality.
-
-        Confidence factors:
-        - Cycle count (more cycles = higher confidence)
-        - Consistency (lower variance = higher confidence)
-
-        Returns:
-            Confidence score 0.0-1.0
-        """
-        # Base confidence from cycle count (0.0-0.6)
-        # 3 cycles = 0.3, 5 cycles = 0.5, 10+ cycles = 0.6
-        count_confidence = min(0.6, cycle_count * 0.1)
-
-        # Consistency confidence from coefficient of variation (0.0-0.4)
-        consistency_confidence = 0.0
-
-        if len(inertia_times) >= 2:
-            # Calculate coefficient of variation for inertia times
-            mean_inertia = sum(inertia_times) / len(inertia_times)
-            if mean_inertia > 0:
-                variance = sum((x - mean_inertia) ** 2 for x in inertia_times) / len(inertia_times)
-                std_dev = variance**0.5
-                cv_inertia = std_dev / mean_inertia
-
-                # Lower CV = higher confidence (CV < 0.2 = good, CV > 0.5 = poor)
-                consistency_confidence += max(0.0, 0.2 - cv_inertia * 0.4)
-
-        if len(heating_rates) >= 2:
-            # Calculate coefficient of variation for heating rates
-            mean_rate = sum(heating_rates) / len(heating_rates)
-            if mean_rate > 0:
-                variance = sum((x - mean_rate) ** 2 for x in heating_rates) / len(heating_rates)
-                std_dev = variance**0.5
-                cv_rate = std_dev / mean_rate
-
-                # Lower CV = higher confidence
-                consistency_confidence += max(0.0, 0.2 - cv_rate * 0.4)
-
-        total_confidence = count_confidence + consistency_confidence
-        return min(1.0, max(0.0, total_confidence))
+        return round(min(1.0, max(0.0, 1 - sum(errors) / len(errors))), 2)

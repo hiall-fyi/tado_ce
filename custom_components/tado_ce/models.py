@@ -10,10 +10,7 @@ from .helpers import parse_iso_datetime
 
 
 class _SerializableMixin:
-    """Mixin for dataclasses with datetime fields: provides to_dict/from_dict."""
-
     def to_dict(self) -> dict[str, Any]:
-        """Serialize to dictionary for JSON storage."""
         d = {}
         for f in fields(self):  # type: ignore[arg-type]
             v = getattr(self, f.name)
@@ -22,7 +19,6 @@ class _SerializableMixin:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self:
-        """Deserialize from dictionary."""
         hints = get_type_hints(cls)
         kwargs = {}
         for f in fields(cls):  # type: ignore[arg-type]
@@ -38,7 +34,7 @@ class _SerializableMixin:
 class HeatingCycleReading(_SerializableMixin):
     """Single temperature measurement during a heating cycle."""
 
-    time: datetime  # UTC
+    time: datetime
     temp: float
 
 

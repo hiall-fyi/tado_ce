@@ -1,12 +1,4 @@
-"""Tado CE air-conditioning climate entity: AC mode + fan + swing control.
-
-One entity per AIR_CONDITIONING zone. Carries the same optimistic-
-update + rollback pattern as the heating entity but adds fan-mode,
-swing-mode, and per-mode capability handling driven by the cloud
-`/capabilities` endpoint. Capability shape varies per AC unit, so
-mode lists are built dynamically from cached capabilities rather
-than hardcoded.
-"""
+"""Tado CE air conditioning climate entity with mode, fan and swing control built from the zone capabilities."""
 
 from __future__ import annotations
 
@@ -85,7 +77,6 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _write_wording(label: str) -> CloudWriteWording:
-    """Failure log texts of an AC write: one warning per failure."""
     tail = "rolling back optimistic state"
     return CloudWriteWording(
         timeout=f"%(prefix)s: %(zone)s {label} write timed out after 10s, {tail}",
@@ -98,7 +89,6 @@ def _write_wording(label: str) -> CloudWriteWording:
 
 
 def _write_failure(label: str, translation_key: str) -> Callable[[Any], HomeAssistantError]:
-    """Build the error a failed fan, swing or temperature write raises."""
 
     def _build(entity: Any) -> HomeAssistantError:
         return HomeAssistantError(
@@ -112,7 +102,6 @@ def _write_failure(label: str, translation_key: str) -> Callable[[Any], HomeAssi
 
 
 def _mode_failure(hvac_mode: HVACMode) -> Callable[[Any], HomeAssistantError]:
-    """Build the error a failed mode-on write raises."""
 
     def _build(entity: Any) -> HomeAssistantError:
         return HomeAssistantError(
@@ -126,7 +115,6 @@ def _mode_failure(hvac_mode: HVACMode) -> Callable[[Any], HomeAssistantError]:
 
 
 def _axis_own_power(assign: dict[str, Any]) -> bool | None:
-    """A fan or swing write that switched the card to a cooling mode records the zone as ON; any other records nothing."""
     return False if "_attr_hvac_mode" in assign else None
 
 
@@ -136,10 +124,6 @@ _TEMPERATURE_WORDING = _write_wording("temperature")
 _FAN_FAILURE = _write_failure("fan mode", "ac_set_fan_mode_failed")
 _SWING_FAILURE = _write_failure("swing mode", "ac_set_swing_mode_failed")
 _TEMPERATURE_FAILURE = _write_failure("temperature", "ac_set_temperature_failed")
-
-# ---------------------------------------------------------------------------
-# AC HVAC / Fan mode mappings
-# ---------------------------------------------------------------------------
 
 TADO_TO_HA_HVAC_MODE = {
     "COOL": HVACMode.COOL,
@@ -151,8 +135,6 @@ TADO_TO_HA_HVAC_MODE = {
 
 HA_TO_TADO_HVAC_MODE = {v: k for k, v in TADO_TO_HA_HVAC_MODE.items()}
 
-# Fan level mapping - Tado uses SILENT, LEVEL1-5, AUTO
-# Map to HA's limited fan modes (auto, low, medium, high)
 TADO_TO_HA_FAN = {
     "AUTO": FAN_AUTO,
     "SILENT": FAN_LOW,
@@ -161,7 +143,6 @@ TADO_TO_HA_FAN = {
     "LEVEL3": FAN_MEDIUM,
     "LEVEL4": FAN_HIGH,
     "LEVEL5": FAN_HIGH,
-    # Legacy mappings
     "HIGH": FAN_HIGH,
     "MIDDLE": FAN_MEDIUM,
     "LOW": FAN_LOW,
@@ -174,7 +155,6 @@ HA_TO_TADO_FAN = {
     FAN_HIGH: "LEVEL5",
 }
 
-# Canonical ordering of Tado fan levels (quietest → loudest)
 _TADO_FAN_ORDER = [
     "SILENT",
     "LOW",
@@ -193,7 +173,6 @@ _TADO_FAN_ORDER = [
 
 
 def _assign_fan_bucket(index: int, low_end: int, high_start: int) -> str:
-    """Assign a fan level index to a low/medium/high HA bucket."""
     if index < low_end:
         return FAN_LOW
     if index >= high_start:
@@ -202,14 +181,7 @@ def _assign_fan_bucket(index: int, low_end: int, high_start: int) -> str:
 
 
 def build_fan_mapping(fan_levels: set[Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Build bidirectional fan level mapping from actual AC capabilities.
-
-    Strategy:
-      1. AUTO always maps to FAN_AUTO
-      2. SILENT always maps to FAN_LOW (quietest)
-      3. Remaining levels sorted and divided evenly into low/medium/high buckets
-      4. ha→tado picks the HIGHEST tado level in each bucket
-    """
+    """Build the two-way fan level mapping: AUTO and SILENT are fixed, the rest split into low, medium and high, and a write picks the highest level in a bucket."""
     tado_to_ha: dict[str, str] = {}
     ha_to_tado: dict[str, str] = {}
 
@@ -251,7 +223,6 @@ def build_fan_mapping(fan_levels: set[Any]) -> tuple[dict[str, Any], dict[str, A
 def _build_fan_modes(
     ac_caps: dict[str, Any], zone_id: str,
 ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
-    """Build fan mode mappings from AC capabilities."""
     fan_levels: set[str] = set()
     for mode_caps in ac_caps.values():
         if isinstance(mode_caps, dict):
@@ -272,14 +243,7 @@ def _build_fan_modes(
     return dict(TADO_TO_HA_FAN), dict(HA_TO_TADO_FAN), [FAN_AUTO, FAN_LOW, FAN_MEDIUM, FAN_HIGH]
 
 
-# Physical louver-position ordering, matching the Tado app and most AC
-# remotes: top-to-bottom for vertical, left-to-right for horizontal,
-# with `auto` first and `on` (continuous oscillation) last. The cloud
-# returns capability values as an unordered set, so without an explicit
-# order the dropdown renders alphabetically, which spaces"Down /
-# Mid / Mid (down) / Mid (up) / Up" in a sequence the user can't
-# correlate to physical position. Unknown values fall through to the
-# tail in alphabetical order so a new value Tado adds remains visible.
+# Louver positions in physical order, since the cloud returns the values as an unordered set; unknown values follow alphabetically so a new one stays visible.
 _VERTICAL_SWING_ORDER = (
     "auto", "up", "mid_up", "mid", "mid_down", "down", "off", "on",
 )
@@ -293,13 +257,6 @@ def _build_swing_axis_modes(
     axis: str,
     zone_id: str,
 ) -> list[str] | None:
-    """Build the swing-mode list for one axis from the union of supported values across all AC modes.
-
-    `axis` is `"verticalSwing"` or `"horizontalSwing"`. Returns `None`
-    when the axis isn't supported by any mode. The caller uses that
-    to decide whether to advertise the corresponding `SWING_MODE` /
-    `SWING_HORIZONTAL_MODE` feature flag.
-    """
     all_values: set[str] = set()
     for mode_caps in ac_caps.values():
         if isinstance(mode_caps, dict) and axis in mode_caps:
@@ -322,7 +279,7 @@ def _build_swing_axis_modes(
 
 
 class TadoACClimate(TadoClimateBase):
-    """Tado CE Air Conditioning Climate Entity."""
+    """Climate entity for one Tado air conditioning zone."""
 
     _LOG_LABEL = "Climate AC"
     _ZONE_TYPE = "AIR_CONDITIONING"
@@ -331,14 +288,7 @@ class TadoACClimate(TadoClimateBase):
     _SENSOR_LABEL_PREFIX = "AC "
 
     def _apply_capabilities(self, ac_caps: dict[str, Any]) -> None:
-        """Derive the capability-driven attributes (features, modes, fan, swing, temp range).
-
-        Shared by `__init__` and `_handle_coordinator_update` so a re-pair /
-        firmware change that re-fetches capabilities updates the SAME attributes
-        the entity was built with, no drift between the build-once path and the
-        refresh path. Runtime state (current/target temp, hvac mode) is NOT
-        touched here; the caller owns that.
-        """
+        """Set the capability-driven attributes for both the constructor and the coordinator refresh, leaving runtime state to the caller."""
         features = (
             ClimateEntityFeature.TARGET_TEMPERATURE
             | ClimateEntityFeature.TURN_OFF
@@ -376,7 +326,6 @@ class TadoACClimate(TadoClimateBase):
 
     @staticmethod
     def _build_hvac_modes(ac_caps: dict[str, Any]) -> list[HVACMode]:
-        """Build HVAC modes list from AC capabilities."""
         modes: list[HVACMode] = [HVACMode.OFF]
         for tado_mode in ["COOL", "HEAT", "DRY", "FAN"]:
             if tado_mode in ac_caps:
@@ -389,7 +338,6 @@ class TadoACClimate(TadoClimateBase):
 
     @staticmethod
     def _extract_temp_range(ac_caps: dict[str, Any]) -> tuple[float, float, float]:
-        """Extract min/max/step temperature from AC capabilities."""
         for mode in ["COOL", "HEAT", "AUTO", "DRY"]:
             if mode in ac_caps and "temperatures" in ac_caps[mode]:
                 temp_caps = ac_caps[mode]["temperatures"].get("celsius") or {}
@@ -431,12 +379,7 @@ class TadoACClimate(TadoClimateBase):
         self._expected_swing_horizontal_mode: str | None = None
 
     def _calculate_hvac_action(self, hvac_mode: HVACMode | None = None, *, ac_power_on: bool | None = None) -> HVACAction:
-        """Resolve hvac_action for the AC zone.
-
-        Priority: explicit OFF mode → API-confirmed power-off → mode-driven
-        default. `ac_power_on=None` means caller couldn't read the API state
-        and we assume ON (typical of write-time calls).
-        """
+        """Resolve the hvac action; ac_power_on None means the API state was not read, so the unit counts as on."""
         mode = hvac_mode if hvac_mode is not None else self._attr_hvac_mode
 
         if mode == HVACMode.OFF:
@@ -453,8 +396,7 @@ class TadoACClimate(TadoClimateBase):
             return HVACAction.DRYING
         if mode == HVACMode.FAN_ONLY:
             return HVACAction.FAN
-        # HEAT_COOL maps to Tado AUTO; AC decides per zone, no committed
-        # action yet. Default to IDLE so the card doesn't lie.
+        # HEAT_COOL is Tado AUTO, where the unit decides, so no action is committed.
         if mode == HVACMode.HEAT_COOL:
             return HVACAction.IDLE
 
@@ -462,7 +404,6 @@ class TadoACClimate(TadoClimateBase):
 
     @callback
     def _handle_homekit_update(self, zone_id: str) -> None:
-        """Refresh AC sensor + target merge when the HomeKit bridge fires."""
         if zone_id != self._zone_id:
             return
         fresh = self.coordinator.is_entity_fresh(self.entity_id)
@@ -500,7 +441,6 @@ class TadoACClimate(TadoClimateBase):
 
     @callback
     def _update_temp_limits(self) -> None:
-        """Resolve min/max temp via ZoneConfigManager: user override clamped to the AC's real hardware limits."""
         zone_config_manager = self.coordinator.zone_config_manager
         if zone_config_manager:
             ac_caps = self._capabilities.get("zone_capabilities") or {}
@@ -527,7 +467,6 @@ class TadoACClimate(TadoClimateBase):
                 self.coordinator, self._zone_id, self._attr_native_target_temperature,
             ),
         }
-        # Schedule Preview: show current schedule target temperature
         scheduled_temp = get_current_schedule_target(
             self._zone_id,
             data_loader=self.coordinator.data_loader,
@@ -541,17 +480,12 @@ class TadoACClimate(TadoClimateBase):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle coordinator data update; reload AC capabilities if changed."""
-        # Reload AC capabilities from coordinator data on every update, so a
-        # cloud refresh (re-pair / firmware change) is picked up without a restart.
         coord_data = self.coordinator.data or {}
         all_zone_caps = coord_data.get("zone_capabilities") or {}
         zone_caps = all_zone_caps.get(self._zone_id)
         if zone_caps and zone_caps != self._capabilities.get("zone_capabilities"):
             self._capabilities["zone_capabilities"] = zone_caps
-            # Re-derive every capability-driven attribute (HVAC modes, features,
-            # fan, swing, temp range) so a re-pair / firmware change that adds a
-            # mode surfaces it, not just the fan mapping.
+            # Every capability-driven attribute is re-derived, so a new mode shows up and not only a new fan mapping.
             self._apply_capabilities(zone_caps)
             _LOGGER.debug(
                 "Climate AC: %s capabilities refreshed, modes %s",
@@ -566,10 +500,8 @@ class TadoACClimate(TadoClimateBase):
         zone_data: dict[str, Any],
         ac_power_on: bool,
         *,
-        overlay_present: bool,
+        overlay_type: str | None,
     ) -> None:
-        """Extract AC power-on state from zone data into entity attributes."""
-        # Temperature
         api_target_temp = (setting.get("temperature") or {}).get("celsius")
         # FAN and DRY carry no temperature: the card shows None and the resolver is not asked.
         self._attr_native_target_temperature = None
@@ -577,29 +509,23 @@ class TadoACClimate(TadoClimateBase):
             view = zone_view(self.coordinator, self._zone_id, zone_data=zone_data)
             self._attr_native_target_temperature = zone_view_target(self.coordinator, view)[0]
 
-        # Mode
         tado_mode = setting.get("mode")
         self._attr_hvac_mode = TADO_TO_HA_HVAC_MODE.get(tado_mode, HVACMode.AUTO)  # type: ignore[arg-type]
 
-        # Fan - API returns fanLevel (newer firmware) or fanSpeed (older firmware)
+        # The API returns fanLevel on newer firmware and fanSpeed on older firmware.
         fan_level = setting.get("fanLevel") or setting.get("fanSpeed")
         self._attr_fan_mode = self._tado_to_ha_fan.get(fan_level) or TADO_TO_HA_FAN.get(fan_level, FAN_AUTO)  # type: ignore[arg-type]
 
-        # Swing: raw axis values, mapped lower-case for HA display
         v_swing = setting.get("verticalSwing")
         h_swing = setting.get("horizontalSwing")
         self._attr_swing_mode = v_swing.lower() if v_swing else None
         self._attr_swing_horizontal_mode = h_swing.lower() if h_swing else None
 
-        # HVAC action
         api_hvac_action = self._calculate_hvac_action(hvac_mode=self._attr_hvac_mode, ac_power_on=ac_power_on)
 
-        # Build api_values for optimistic resolution. Include
-        # target_temperature so that a user's recent set_temperature call
-        # stays visible until the API propagates the new target.
         # hvac_action is derived, so Tado never confirms it; an AUTO write is confirmed by the overlay being gone.
         api_values: dict[str, Any] = (
-            {"overlay_present": overlay_present}
+            {"overlay_present": overlay_type is not None}
             if self._expected_overlay_present is not None
             else {"hvac_mode": self._attr_hvac_mode}
         )
@@ -609,7 +535,6 @@ class TadoACClimate(TadoClimateBase):
         api_values["swing_mode"] = self._attr_swing_mode
         api_values["swing_horizontal_mode"] = self._attr_swing_horizontal_mode
 
-        # Sequence-based optimistic state handling
         result = resolve_optimistic_update(
             self,
             api_values=api_values,
@@ -637,13 +562,13 @@ class TadoACClimate(TadoClimateBase):
                 self._attr_native_target_temperature,
             )
         else:
+            self._overlay_type = overlay_type
             # Before a resend starts in the tracker call: its failure goes back to what Tado reports.
             self._observe_accepted(_attr_hvac_action=api_hvac_action)
             self._update_write_tracker_from_result(result)
             self._attr_hvac_action = api_hvac_action
 
     def _update_write_tracker_from_result(self, result: OptimisticUpdateResult) -> None:
-        """Count a HomeKit-source write as a success on ACCEPT_API, or a failure plus a cloud resend on EXPIRED."""
         # The source is cleared once judged so the next poll cannot count the same write twice.
         if self._last_write_source != "homekit":
             return
@@ -668,13 +593,12 @@ class TadoACClimate(TadoClimateBase):
             if pending_target is not None:
                 self._spawn_retry_task(self._retry_expired_temp_via_cloud(pending_target, entry=entry))
 
-    def _handle_ac_off_state(self, *, overlay_present: bool) -> None:
-        """Resolve API-reported OFF against any in-flight optimistic write."""
+    def _handle_ac_off_state(self, *, overlay_type: str | None) -> None:
         if self._optimistic_sequence is not None:
             result = resolve_optimistic_update(
                 self,
                 api_values=(
-                    {"overlay_present": overlay_present}
+                    {"overlay_present": overlay_type is not None}
                     if self._expected_overlay_present is not None
                     else {"hvac_mode": HVACMode.OFF}
                 ),
@@ -690,13 +614,14 @@ class TadoACClimate(TadoClimateBase):
                 self._attr_hvac_mode = self._expected_hvac_mode
                 self._attr_hvac_action = self._expected_hvac_action
             else:
-                # The overlay is already Tado's. In production a resend suspends before it reads the card, so it sees the OFF set below; only an eager-task rig reads the held mode.
+                self._overlay_type = overlay_type
                 observe_accepted(self, {"_overlay_type": self._overlay_type})
                 self._update_write_tracker_from_result(result)
                 self._attr_hvac_mode = HVACMode.OFF
                 self._attr_hvac_action = HVACAction.OFF
                 self._observe_accepted()
         else:
+            self._overlay_type = overlay_type
             self._attr_hvac_mode = HVACMode.OFF
             self._attr_hvac_action = HVACAction.OFF
             self._observe_accepted()
@@ -728,12 +653,11 @@ class TadoACClimate(TadoClimateBase):
             setting = zone_data.get("setting") or {}
             power = zone_view(self.coordinator, self._zone_id, zone_data=zone_data).cloud_power
 
-            self._overlay_type = zone_data.get("overlayType")
-            overlay_present = self._overlay_type is not None
+            overlay_type = zone_data.get("overlayType")
             if power == "ON":
-                self._extract_ac_power_state(setting, zone_data, ac_on, overlay_present=overlay_present)
+                self._extract_ac_power_state(setting, zone_data, ac_on, overlay_type=overlay_type)
             else:
-                self._handle_ac_off_state(overlay_present=overlay_present)
+                self._handle_ac_off_state(overlay_type=overlay_type)
 
             self._data_present = True
 
@@ -754,6 +678,7 @@ class TadoACClimate(TadoClimateBase):
                     )
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not take the other entities down, the next poll retries.
             _LOGGER.warning(
                 "Climate AC: %s update failed (%s), entity marked "
                 "unavailable until the next poll",
@@ -765,12 +690,6 @@ class TadoACClimate(TadoClimateBase):
     def _resolve_ac_mode_for_temp_change(
         self, hvac_mode: HVACMode | None, temperature: float,
     ) -> HVACMode:
-        """Pick HEAT or COOL when the user adjusts target on an OFF or AUTO (schedule-following) AC.
-
-        Heat-pump units support both directions, so we use current vs.
-        requested temperature to guess intent rather than always
-        defaulting to COOL.
-        """
         if hvac_mode is not None:
             return hvac_mode
         if (
@@ -782,16 +701,10 @@ class TadoACClimate(TadoClimateBase):
         return HVACMode.COOL
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Set the target temperature, optionally folding in an HVAC mode change.
-
-        Bundles temperature + mode into a single overlay write when
-        both are supplied so the cloud sees one transition rather than
-        two.
-        """
+        """Set the target temperature, folding an HVAC mode change into the same overlay write when both are given."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         hvac_mode = kwargs.get(ATTR_HVAC_MODE)
 
-        # Mode-only or OFF / AUTO transitions go through the dedicated path.
         if hvac_mode is not None and temperature is None:
             await self.async_set_hvac_mode(hvac_mode)
             return
@@ -855,7 +768,6 @@ class TadoACClimate(TadoClimateBase):
         debounce_window = self.coordinator.config_manager.get_smart_actions_debounce_seconds()
 
         async def _execute_api_call() -> None:
-            """Run the AC temperature write (HomeKit-first then cloud)."""
             await self._run_queued_write(
                 lambda: self._execute_ac_temp_ordered(
                     temperature, tado_mode, old_mode,
@@ -880,7 +792,6 @@ class TadoACClimate(TadoClimateBase):
             )
 
     def _route_for_temp_write(self, tado_mode: str | None, old_mode: HVACMode | None) -> RouteDecision:
-        """The route of an AC target write; a mode change has no HomeKit characteristic, so it is always cloud."""
         if tado_mode is not None or old_mode == HVACMode.AUTO:
             return RouteDecision(Route.CLOUD, ("a mode change has no HomeKit characteristic",))
         return decide_route(
@@ -889,7 +800,6 @@ class TadoACClimate(TadoClimateBase):
         )
 
     async def _execute_ac_temp_ordered(self, *args: Any, **kwargs: Any) -> None:
-        """Send the AC target write as one ordered step: the HomeKit attempt and its cloud fallback hold the zone's slot together."""
         async with ordered_zone_write(self.coordinator, self._zone_id):
             await self._execute_ac_temp_api(*args, **kwargs)
 
@@ -904,7 +814,6 @@ class TadoACClimate(TadoClimateBase):
         sequence: int | None = None,
         gate_pending: bool = False,
     ) -> None:
-        """Send the AC temperature write: HomeKit first, cloud fallback, rollback on failure."""
         local_success = False
         if self._route_for_temp_write(tado_mode, old_mode).route is Route.HOMEKIT:
             local_success = await self._try_homekit_write(
@@ -927,7 +836,7 @@ class TadoACClimate(TadoClimateBase):
             return
 
         # async_set_temperature already assigned and stamped before the HomeKit attempt; `assigned` names what a failure restores.
-        # Nothing is accepted from the plan: the payload is recorded when the PUT is answered, with no target when the mode sent has no range, and the tap's call-time values would bring back a stale mode, action or target.
+        # The plan assigns and accepts nothing, because the payload is recorded when the PUT is answered.
         plan = RollbackPlan(
             optimistic={},
             rollback=tuple(assigned),
@@ -957,7 +866,7 @@ class TadoACClimate(TadoClimateBase):
                 raise
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """Set the AC mode (OFF / AUTO / cooling / heating / etc.)."""
+        """Set the AC mode, where OFF adds an off overlay and AUTO removes the overlay."""
         # Before the ActionGuard: a card still showing OFF must not skip the OFF and let a pending write fire.
         cancelled: dict[str, Any] | None = None
         tap_stamp = self._queued_tap_stamp()
@@ -1025,13 +934,9 @@ class TadoACClimate(TadoClimateBase):
                 "_overlay_type": "MANUAL",
             }
             if tado_mode == "FAN" or not mode_has_temp:
-                # FAN and any mode without a temperature characteristic
-                # don't carry a target, clear it so the card stops
-                # showing a stale target value.
+                # FAN and any mode without a temperature range carry no target, so it is cleared.
                 assign["_attr_native_target_temperature"] = None
             elif not self._attr_native_target_temperature:
-                # Midpoint of the capability range, better than a
-                # hardcoded 24°C for ACs that span 16–30°C.
                 assign["_attr_native_target_temperature"] = (self._attr_min_temp + self._attr_max_temp) / 2
             if not self._attr_fan_mode:
                 assign["_attr_fan_mode"] = "auto"
@@ -1060,11 +965,9 @@ class TadoACClimate(TadoClimateBase):
             self._last_write_source = "cloud"
 
     def _axis_assignments(self, axis_attrs: dict[str, Any]) -> tuple[dict[str, Any], HVACAction]:
-        """What a fan or swing write assigns: the axis values and the action, plus COOL and a MANUAL overlay when the AC was OFF or on schedule."""
         assign = dict(axis_attrs)
         mode = self._attr_hvac_mode
-        # Touching an axis on an OFF or schedule-following AC also sets an overlay, default to
-        # COOL so the unit has a usable mode while the user adjusts.
+        # Touching an axis on an OFF or schedule-following AC also sets an overlay, in COOL mode.
         if mode in (HVACMode.OFF, HVACMode.AUTO):
             mode = HVACMode.COOL
             assign["_attr_hvac_mode"] = mode
@@ -1074,7 +977,7 @@ class TadoACClimate(TadoClimateBase):
         return assign, action
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
-        """Set the AC fan mode (auto / low / medium / high)."""
+        """Set the AC fan mode."""
         if ActionGuard.should_skip_fan_mode(
             fan_mode, self._attr_fan_mode, optimistic_active=self._optimistic_sequence is not None or held_data_unconfirmed(self.coordinator, self._zone_id),
         ):
@@ -1116,7 +1019,7 @@ class TadoACClimate(TadoClimateBase):
         await run_cloud_write(self, self._async_set_ac_overlay(fan_level=tado_fan), plan)
 
     async def async_set_swing_mode(self, swing_mode: str) -> None:
-        """Set the AC vertical-axis swing position (raw capability value, e.g. 'up', 'mid_down', 'on')."""
+        """Set the AC vertical swing position as a raw capability value."""
         if ActionGuard.should_skip_swing_mode(
             swing_mode, self._attr_swing_mode, optimistic_active=self._optimistic_sequence is not None or held_data_unconfirmed(self.coordinator, self._zone_id),
         ):
@@ -1134,7 +1037,7 @@ class TadoACClimate(TadoClimateBase):
         )
 
     async def async_set_swing_horizontal_mode(self, swing_horizontal_mode: str) -> None:
-        """Set the AC horizontal-axis swing position."""
+        """Set the AC horizontal swing position as a raw capability value."""
         if ActionGuard.should_skip_swing_mode(
             swing_horizontal_mode, self._attr_swing_horizontal_mode,
             optimistic_active=self._optimistic_sequence is not None or held_data_unconfirmed(self.coordinator, self._zone_id),
@@ -1158,7 +1061,6 @@ class TadoACClimate(TadoClimateBase):
         h_swing: str | None,
         source_label: str,
     ) -> None:
-        """Apply a swing change on one axis with optimistic state + rollback on failure."""
         await _check_bootstrap_reserve_or_raise(
             self.hass, f"AC {self._zone_name}", coordinator=self.coordinator,
         )
@@ -1206,18 +1108,7 @@ class TadoACClimate(TadoClimateBase):
         mode_caps: dict[str, Any],
         fan_level: str | None,
     ) -> tuple[str | None, str | None]:
-        """Pick the (key, value) pair for the fan field in the overlay payload.
-
-        Returns `(None, None)` when the AC's current mode doesn't
-        support a fan field at all.
-
-        Legacy units list their options under the plural `fanSpeeds`
-        capability, but the overlay payload field is the singular
-        `fanSpeed`; modern units use `fanLevel` for both. Writing the
-        plural key is silently dropped by the cloud, so the lookup key
-        (read capabilities) and the write key (payload field) are
-        resolved separately.
-        """
+        """Return the payload key and value for the fan, reading legacy `fanSpeeds` capabilities but writing `fanSpeed`, or `(None, None)` when the mode has no fan."""
         if "fanLevel" in mode_caps:
             lookup_key, write_key = "fanLevel", "fanLevel"
         elif "fanSpeeds" in mode_caps:
@@ -1257,7 +1148,6 @@ class TadoACClimate(TadoClimateBase):
         return None, None
 
     def _resolve_ac_mode(self, mode: str | None) -> str:
-        """Pick the Tado mode string to send in the overlay payload."""
         if mode:
             return mode
         if self._attr_hvac_mode and self._attr_hvac_mode not in (HVACMode.OFF, HVACMode.AUTO):
@@ -1265,7 +1155,6 @@ class TadoACClimate(TadoClimateBase):
         return "COOL"
 
     async def _write_via_cloud(self, temperature: float, reason: str) -> bool:
-        """Resend a temperature-only AC overlay through the shared rollback helper, for the EXPIRED resend only."""
         client = self.coordinator.api_client
         setting = self._build_ac_setting(temperature, None, None, None, None)
         termination = get_zone_overlay_termination(self.hass, self._zone_id, entry_id=self._entry_id)
@@ -1287,7 +1176,6 @@ class TadoACClimate(TadoClimateBase):
     async def _retry_expired_temp_via_cloud(
         self, target_temp: float, *, quota_rearmed: bool = False, entry: ResendEntry | None = None,
     ) -> None:
-        # Retry a HomeKit temperature write via cloud PUT after optimistic window expired.
         async def send_resend() -> None:
             await self._write_via_cloud(target_temp, reason="HomeKit write confirmation expired, retrying via cloud")
 
@@ -1308,7 +1196,6 @@ class TadoACClimate(TadoClimateBase):
         vertical_swing: str | None,
         horizontal_swing: str | None,
     ) -> dict[str, Any]:
-        """Assemble the AC overlay payload from the requested change + current state."""
         setting: dict[str, Any] = {"type": "AIR_CONDITIONING", "power": "ON"}
         current_mode = self._resolve_ac_mode(mode)
         setting["mode"] = current_mode
@@ -1316,7 +1203,6 @@ class TadoACClimate(TadoClimateBase):
         ac_caps = self._capabilities.get("zone_capabilities") or {}
         mode_caps = ac_caps.get(current_mode) or {}
 
-        # Temperature
         if current_mode != "FAN" and "temperatures" in mode_caps:
             if temperature:
                 setting["temperature"] = {"celsius": temperature}
@@ -1325,7 +1211,6 @@ class TadoACClimate(TadoClimateBase):
             else:
                 setting["temperature"] = {"celsius": (self._attr_min_temp + self._attr_max_temp) / 2}
 
-        # Fan level
         fan_key, fan_value = self._resolve_fan_level(mode_caps, fan_level)
         if fan_key and fan_value:
             setting[fan_key] = fan_value
@@ -1352,7 +1237,6 @@ class TadoACClimate(TadoClimateBase):
         duration_minutes: int | None = None,
         overlay: str | None = None,
     ) -> bool:
-        """Send a Tado AC overlay write: temperature, mode, fan, swing, termination."""
         client = self.coordinator.api_client
         setting = self._build_ac_setting(temperature, mode, fan_level, vertical_swing, horizontal_swing)
 
@@ -1376,7 +1260,6 @@ class TadoACClimate(TadoClimateBase):
         return False
 
     def _sent_attributes(self, setting: dict[str, Any]) -> dict[str, Any]:
-        """The card attributes an AC overlay payload carried, read from the payload that was sent."""
         fan_level = setting.get("fanLevel") or setting.get("fanSpeed")
         mode = TADO_TO_HA_HVAC_MODE.get(setting.get("mode") or "", HVACMode.AUTO)
         sent: dict[str, Any] = {
@@ -1395,12 +1278,7 @@ class TadoACClimate(TadoClimateBase):
     async def async_set_timer(
         self, *, temperature: float, duration_minutes: int | None = None, overlay: str | None = None,
     ) -> bool:
-        """Set the AC target with a timed or "next time block" overlay.
-
-        `overlay='next_time_block'` resumes the schedule at the next
-        block boundary; `overlay='manual'` keeps the override until
-        the user clears it.
-        """
+        """Set the AC target with an overlay that ends after a duration or by the given termination type."""
         tap_stamp = self._queued_tap_stamp()
         cancelled = self._cancel_pending_write()
         try:
@@ -1413,7 +1291,6 @@ class TadoACClimate(TadoClimateBase):
         client = self.coordinator.api_client
         mode = None
         if self._attr_hvac_mode in (HVACMode.OFF, HVACMode.AUTO):
-            # An idle heat pump asked for a target above the room means heat, as in set_temperature
             mode = HA_TO_TADO_HVAC_MODE.get(self._resolve_ac_mode_for_temp_change(None, temperature))
         setting = self._build_ac_setting(
             temperature, mode, None, None, None,

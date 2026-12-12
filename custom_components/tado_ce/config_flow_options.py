@@ -1,4 +1,4 @@
-"""Tado CE options flow: menu-based configuration UI."""
+"""Menu-based options flow for Tado CE."""
 
 from __future__ import annotations
 
@@ -85,12 +85,10 @@ _WRITE_ROUTE_KEYS = (WRITE_ROUTE_AUTO, WRITE_ROUTE_CLOUD)
 
 
 def _pick_option(raw: Any, keys: tuple[str, ...], default: str) -> str | None:
-    """Return raw when it is a known option key, the default when not, None when absent."""
     if raw is None:
         return None
     return raw if raw in keys else default
 
-# All feature toggle keys (used by reset "everything")
 _ALL_TOGGLE_KEYS = (
     "smart_comfort_enabled",
     "thermal_analytics_enabled",
@@ -107,7 +105,6 @@ _ALL_TOGGLE_KEYS = (
     "write_timing_enabled",
 )
 
-# Per-scope default values for Reset to Defaults
 RESET_DEFAULTS: dict[str, dict[str, Any]] = {
     "smart_comfort": {
         "use_feels_like": False,
@@ -167,7 +164,6 @@ RESET_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 
-# Reset scope options (features with tuning parameters)
 _RESET_SCOPE_OPTIONS = [
     "everything",
     "smart_comfort",
@@ -206,16 +202,13 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         )
 
     def _build_general_schema(self, source: dict[str, Any] | None = None) -> vol.Schema:
-        """Build the General Settings form schema: toggles grouped by mental model (Tado / hardware / automation / advanced)."""
         opt = (self.config_entry.options if source is None else source).get
         has_bridge_credentials = bool(opt("bridge_serial", "")) and bool(opt("bridge_auth_key", ""))
         return vol.Schema(
             {
-                # === Tado Features (Tado-native functionality) ===
                 vol.Required("tado_features"): data_entry_flow.section(
                     vol.Schema(
                         {
-                            # presence
                             vol.Optional(
                                 "home_state_sync_enabled",
                                 default=opt("home_state_sync_enabled", False),
@@ -224,7 +217,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                                 "mobile_devices_enabled",
                                 default=opt("mobile_devices_enabled", False),
                             ): BooleanSelector(),
-                            # data
                             vol.Optional(
                                 "weather_enabled",
                                 default=opt("weather_enabled", False),
@@ -237,7 +229,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                                 "heating_circuit_enabled",
                                 default=opt("heating_circuit_enabled", False),
                             ): BooleanSelector(),
-                            # view
                             vol.Optional(
                                 "schedule_calendar_enabled",
                                 default=opt("schedule_calendar_enabled", False),
@@ -246,7 +237,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                     ),
                     {"collapsed": False},
                 ),
-                # === Hardware Connections (physical bridges) ===
                 vol.Required("hardware_connections"): data_entry_flow.section(
                     vol.Schema(
                         {
@@ -262,7 +252,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                     ),
                     {"collapsed": False},
                 ),
-                # === Smart Automations (tado_ce value-add features) ===
                 vol.Required("smart_automations"): data_entry_flow.section(
                     vol.Schema(
                         {
@@ -287,7 +276,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                     ),
                     {"collapsed": False},
                 ),
-                # === Advanced (Per-Zone Configuration) ===
                 vol.Required("advanced"): data_entry_flow.section(
                     vol.Schema(
                         {
@@ -311,17 +299,13 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         zones_with_heating_power: list[dict[str, str]],
         has_homekit_pairing: bool = False,
     ) -> vol.Schema:
-        """Build the Advanced Settings form: conditional tuning per enabled feature; Polling & API always visible."""
         options = self.config_entry.options
         opt = options.get
         sections: dict[vol.Required, Any] = {}
 
-        # Credential presence, not the bridge_enabled toggle -- stays true even if the toggle is off.
+        # Credential presence, not the bridge_enabled toggle, so it stays true when the toggle is off.
         has_bridge_credentials = bool(opt("bridge_serial", "")) and bool(opt("bridge_auth_key", ""))
 
-        # Section order mirrors General Settings: hardware, then automations, then always-visible last.
-
-        # --- Internet Bridge (if credentials exist) ---
         if has_bridge_credentials:
             sections[vol.Required("internet_bridge")] = data_entry_flow.section(
                 vol.Schema(
@@ -333,13 +317,8 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 {"collapsed": True},
             )
 
-        # --- HomeKit (if enabled) ---
-        # Connection status is surfaced in the section description via
-        # description_placeholders (see async_step_advanced_settings),
-        # NOT via a pseudo-editable TextSelector field.
-        # Show the HomeKit section whenever a pairing exists OR HomeKit is
-        # enabled, so both a disabled-but-paired zone can be unpaired AND a
-        # zone stuck enabled-but-unpaired can reach the re-pair control.
+        # Connection status goes in the section description placeholders, not in an editable field.
+        # Shown when a pairing exists or HomeKit is enabled, so a disabled but paired setup can be unpaired and an enabled but unpaired one can reach re-pair.
         if has_homekit_pairing or opt("homekit_enabled", False):
             sections[vol.Required("homekit")] = data_entry_flow.section(
                 vol.Schema({
@@ -357,7 +336,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 {"collapsed": True},
             )
 
-        # --- Smart Comfort (if enabled) ---
         if opt("smart_comfort_enabled", False):
             sections[vol.Required("smart_comfort")] = data_entry_flow.section(
                 vol.Schema(
@@ -373,10 +351,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 {"collapsed": True},
             )
 
-        # --- External Data Sources (always visible) ---
-        # Outdoor data is a cross-feature input (Smart Comfort,
-        # mold risk, Air Comfort AQI), so its bindings live in a neutral section,
-        # not under whichever feature consumes them.
+        # Smart Comfort, the environment sensors and Weather Compensation all read the outdoor entity, so its bindings live in a neutral section.
         sections[vol.Required("external_data_sources")] = data_entry_flow.section(
             vol.Schema(
                 {
@@ -398,7 +373,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             ),
             {"collapsed": False},
         )
-        # --- Thermal Analytics (if enabled) ---
         if opt("thermal_analytics_enabled", False):
             current_thermal_zones = options.get("thermal_analytics_zones", [])
             if not current_thermal_zones and zones_with_heating_power:
@@ -417,7 +391,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 {"collapsed": True},
             )
 
-        # --- Weather Compensation (if enabled AND bridge exists) ---
         if opt("wc_enabled", False) and has_bridge_credentials:
             flow_limits = ConfigurationManager(self.config_entry)  # same clamping getters as the engine, read quietly so opening the form logs nothing
             sections[vol.Required("weather_compensation")] = data_entry_flow.section(
@@ -442,7 +415,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 {"collapsed": True},
             )
 
-        # --- Comfort & Safety (always visible) ---
         sections[vol.Required("comfort_safety")] = data_entry_flow.section(
             vol.Schema(
                 {
@@ -455,7 +427,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             {"collapsed": False},
         )
 
-        # --- Polling & API (always visible) ---
         polling_schema_fields: dict[vol.Optional | vol.Required, Any] = {}
 
         polling_schema_fields[vol.Required("day_start_hour", default=opt("day_start_hour", DEFAULT_DAY_START_HOUR))] = NumberSelector(NumberSelectorConfig(min=MIN_HOUR, max=MAX_HOUR, step=1, mode=NumberSelectorMode.BOX))
@@ -463,8 +434,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
 
         custom_day_interval = options.get("custom_day_interval")
         custom_night_interval = options.get("custom_night_interval")
-        # suggested_value, not default: default re-injects the old value when the
-        # box is cleared, so an emptied field could never return to auto.
+        # suggested_value, not default, because a default re-injects the old value when the box is cleared.
         custom_day_schema = (
             vol.Optional("custom_day_interval", description={"suggested_value": custom_day_interval})
             if custom_day_interval is not None else vol.Optional("custom_day_interval")
@@ -476,8 +446,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
 
         polling_schema_fields[custom_day_schema] = NumberSelector(NumberSelectorConfig(min=0, max=MAX_CUSTOM_INTERVAL, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min"))
         polling_schema_fields[custom_night_schema] = NumberSelector(NumberSelectorConfig(min=0, max=MAX_CUSTOM_INTERVAL, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min"))
-        # Per-data-type refresh intervals, conditional on each feature toggle,
-        # grouped here right after the polling schedule fields they relate to.
         if opt("home_state_sync_enabled", False):
             polling_schema_fields[vol.Optional(
                 "presence_min_refresh_minutes",
@@ -509,15 +477,11 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min",
             ))
 
-        # Interaction timing: debounce and write-pacing knobs.
         polling_schema_fields[vol.Optional("refresh_debounce_seconds", default=opt("refresh_debounce_seconds", DEFAULT_REFRESH_DEBOUNCE_SECONDS))] = NumberSelector(NumberSelectorConfig(min=MIN_REFRESH_DEBOUNCE_SECONDS, max=MAX_REFRESH_DEBOUNCE_SECONDS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"))
         polling_schema_fields[vol.Optional("api_history_retention_days", default=opt("api_history_retention_days", 14))] = NumberSelector(NumberSelectorConfig(min=0, max=365, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="d"))
         polling_schema_fields[vol.Optional("smart_actions_debounce_seconds", default=opt("smart_actions_debounce_seconds", SMART_ACTIONS_DEBOUNCE_DEFAULT))] = NumberSelector(NumberSelectorConfig(min=SMART_ACTIONS_DEBOUNCE_MIN, max=SMART_ACTIONS_DEBOUNCE_MAX, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"))
         polling_schema_fields[vol.Optional("device_sync_delay_seconds", default=opt("device_sync_delay_seconds", DEVICE_SYNC_DELAY_DEFAULT))] = NumberSelector(NumberSelectorConfig(min=DEVICE_SYNC_DELAY_MIN, max=DEVICE_SYNC_DELAY_MAX, step=0.5, mode=NumberSelectorMode.BOX, unit_of_measurement="s"))
 
-        # Hot water timer default duration (service-layer default, affects
-        # the water_heater.turn_on and set_water_heater_timer service when
-        # no explicit duration is given).
         polling_schema_fields[vol.Optional("hot_water_timer_duration", default=normalise_timer_minutes(opt("hot_water_timer_duration", DEFAULT_HOT_WATER_TIMER_DURATION)))] = NumberSelector(NumberSelectorConfig(min=TIMER_DURATION_MIN, max=TIMER_DURATION_MAX, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min"))
 
         sections[vol.Required("polling_api")] = data_entry_flow.section(
@@ -532,7 +496,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         user_input: dict[str, Any],
         processed: dict[str, Any],
     ) -> None:
-        """Flatten General Settings section dicts to top-level toggle keys (sections are mental-model only)."""
         for section_key in (
             "tado_features",
             "hardware_connections",
@@ -542,23 +505,18 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             section = user_input.get(section_key, {})
             for key, value in section.items():
                 processed[key] = value
-        # Preserve all existing tuning values from current options
         for key, value in self.config_entry.options.items():
             if key not in processed:
                 processed[key] = value
 
     async def _detect_first_enable(self, new_options: dict[str, Any]) -> str | None:
-        """Detect if a feature was just enabled, returning the sub-flow step_id, or None if no sub-flow needed."""
         prev = self.config_entry.options
         done = self._first_enable_done
 
-        # Bridge: first enable AND no credentials stored
         if "bridge_setup" not in done and new_options.get("bridge_enabled") and not prev.get("bridge_serial"):
             return "bridge_setup"
 
-        # HomeKit: first enable AND no pairing stored. Ask HomeKitClient
-        # (the Store owner) so the check can't drift from where the pairing
-        # actually lives.
+        # HomeKitClient owns the Store, so asking it keeps the check where the pairing lives.
         if (
             "homekit_pairing" not in done
             and new_options.get("homekit_enabled")
@@ -579,7 +537,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         return None
 
     async def _advance_first_enable(self, completed_step: str | None = None) -> ConfigFlowResult:
-        """Run the next first-enable step the pending options still need, else queue cleanup and save them."""
         if completed_step:
             self._first_enable_done.add(completed_step)
         redirect = await self._detect_first_enable(self._pending_general_options)
@@ -594,7 +551,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
     async def async_step_general_settings(
         self, user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Handle General Settings: feature toggles only."""
+        """Handle the General Settings step, which holds the feature toggles only."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -616,20 +573,17 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
     def _process_advanced_settings_input(
         self, user_input: dict[str, Any], errors: dict[str, str],
     ) -> dict[str, Any]:
-        """Process advanced settings form input into flat key-value pairs."""
         processed_input: dict[str, Any] = {}
 
         self._process_smart_comfort(user_input, processed_input)
         self._process_external_data_sources(user_input, processed_input)
         self._process_polling_api(user_input, processed_input, errors)
 
-        # Flatten comfort_safety section
         if "comfort_safety" in user_input:
             section = user_input["comfort_safety"]
             if "comfort_heat_vulnerable_group" in section:
                 processed_input["comfort_heat_vulnerable_group"] = section["comfort_heat_vulnerable_group"]
 
-        # Flatten thermal_analytics section
         if "thermal_analytics" in user_input:
             section = user_input["thermal_analytics"]
             for key in (
@@ -639,15 +593,14 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             ):
                 if key in section:
                     processed_input[key] = section[key]
-            # Always set (None if cleared) — see _process_smart_comfort's comment.
+            # Always set, None when cleared, and removed again in async_step_advanced_settings.
             processed_input["thermal_analytics_zones"] = section.get("thermal_analytics_zones")
 
-        # Flatten homekit section
         if "homekit" in user_input:
             section = user_input["homekit"]
             if "homekit_cloud_sync_minutes" in section:
                 processed_input["homekit_cloud_sync_minutes"] = section["homekit_cloud_sync_minutes"]
-            # homekit_repair / homekit_unpair trigger redirects (handled in async_step_advanced_settings)
+            # These set flags that async_step_advanced_settings turns into redirects.
             if section.get("homekit_repair", False):
                 self._homekit_repair_requested = True
             if section.get("homekit_unpair", False):
@@ -658,7 +611,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
     async def async_step_advanced_settings(
         self, user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Handle Advanced Settings: tuning parameters for enabled features."""
+        """Handle the Advanced Settings step, which holds the tuning parameters of the enabled features."""
         errors: dict[str, str] = {}
 
         if user_input is not None:
@@ -667,13 +620,11 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             self._process_weather_compensation(user_input, processed_input, errors)
 
             if not errors:
-                # Preserve toggle states from current options
                 for key, value in self.config_entry.options.items():
                     if key not in processed_input:
                         processed_input[key] = value
 
-                # A cleared field is present-with-None, which the preserve loop
-                # above correctly leaves alone; strip it before persisting.
+                # A cleared field is present with None, which the preserve loop leaves alone, so it is stripped here.
                 for key in (
                     "mold_risk_window_type",
                     "wc_heating_system_preset", "wc_smoothing_method", "wc_curve_shape",
@@ -682,14 +633,10 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                     if processed_input.get(key) is None:
                         processed_input.pop(key, None)
 
-                # Stash for the redirect below: it hands off to a sub-flow
-                # that doesn't otherwise see the rest of this form.
+                # Stashed for the redirect below, whose sub-flow does not see the rest of this form.
                 self._pending_advanced_options = processed_input
 
-            # Handle HomeKit re-pair / unpair redirects (re-pair takes
-            # precedence). Gated on `not errors`: a validation error means
-            # the stash above never ran, so redirecting now would silently
-            # drop this submit's edits and hide the error from the user.
+            # Re-pair takes precedence over unpair, and neither runs with errors, because the stash above would not have run and the edits would be lost.
             if not errors:
                 if getattr(self, "_homekit_repair_requested", False):
                     self._homekit_repair_requested = False
@@ -698,8 +645,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                     self._homekit_unpair_requested = False
                     return await self.async_step_homekit_unpair()
             else:
-                # Reset both regardless, so a later clean submit doesn't
-                # redirect on a stale request from this failed one.
+                # Reset both flags so a later clean submit does not redirect on a stale request.
                 self._homekit_repair_requested = False
                 self._homekit_unpair_requested = False
 
@@ -721,8 +667,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             zones_with_heating_power, has_homekit_pairing=has_homekit_pairing,
         )
 
-        # Compute HomeKit connection status for the section description
-        # (rendered via strings.json placeholder {homekit_status}).
         homekit_status = ""
         opt = self.config_entry.options.get
         coordinator = getattr(self.config_entry, "runtime_data", None)
@@ -741,7 +685,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         )
 
     async def _check_bridge_credentials(self, serial: str, key: str) -> str | None:
-        """Return the error key for a bridge serial and auth key, or None when both pass."""
         if not serial.upper().startswith("IB"):
             return "bridge_serial_invalid"
         from .bridge_api import TadoBridgeApiClient
@@ -809,7 +752,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
     async def async_step_wc_bridge_prompt(
         self, user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Prompt to also enable bridge when WC enabled without bridge."""
+        """Offer to also enable the bridge when Weather Compensation is on without it."""
         if user_input is not None:
             if user_input.get("also_enable_bridge", False):
                 self._pending_general_options["bridge_enabled"] = True
@@ -834,15 +777,13 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         )
 
     def _apply_reset(self, scope: str) -> dict[str, Any]:
-        """Apply reset defaults for the given scope, returning new options dict."""
         current = dict(self.config_entry.options)
         if scope == "everything":
             for toggle in _ALL_TOGGLE_KEYS:
                 current[toggle] = False
             for defaults in RESET_DEFAULTS.values():
                 current.update(defaults)
-            # Preserve bridge credentials, and bridge_enabled with them (not in
-            # _ALL_TOGGLE_KEYS): forcing it off would make the kept credentials pointless.
+            # Bridge credentials are kept, and bridge_enabled with them since it is not in _ALL_TOGGLE_KEYS.
             prev_serial = self.config_entry.options.get("bridge_serial", "")
             prev_auth = self.config_entry.options.get("bridge_auth_key", "")
             if prev_serial:
@@ -850,19 +791,18 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             if prev_auth:
                 current["bridge_auth_key"] = prev_auth
             if not prev_serial and not prev_auth:
-                # Nothing was kept, so there's nothing for the toggle to stay on for.
                 current["bridge_enabled"] = False
         elif scope in RESET_DEFAULTS:
             current.update(RESET_DEFAULTS[scope])
             if scope == "bridge":
-                current["bridge_enabled"] = False  # credentials just cleared, same reason as above
+                current["bridge_enabled"] = False
                 current["wc_enabled"] = False  # Weather Compensation cannot run without the bridge
         return current
 
     async def async_step_reset_to_defaults(
         self, user_input: dict[str, Any] | None = None,
     ) -> ConfigFlowResult:
-        """Handle Reset to Defaults: scope selection."""
+        """Handle the Reset to Defaults step, which picks the scope to reset."""
         if user_input is not None:
             self._reset_scope = user_input.get("reset_scope", "everything")
             return await self.async_step_reset_confirm()
@@ -904,30 +844,18 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         user_input: dict[str, Any],
         processed: dict[str, Any],
     ) -> None:
-        """Flatten smart_comfort section inputs."""
         if "smart_comfort" not in user_input:
             return
         section = user_input["smart_comfort"]
         for key in ["use_feels_like", "smart_comfort_history_days"]:
             if key in section:
                 processed[key] = section[key]
-        # Always set (None if cleared) — see async_step_advanced_settings' cleanup step.
+        # Always set, None when cleared, and removed again in async_step_advanced_settings.
         processed["mold_risk_window_type"] = section.get("mold_risk_window_type")
 
     def _process_external_data_sources(
         self, user_input: dict[str, Any], processed: dict[str, Any],
     ) -> None:
-        """Flatten the External Data Sources section (outdoor temp + boiler flow bindings).
-
-        use_outdoor_temp_entity has a schema default, so HA's own form
-        validation always fills the toggle key in before this runs; the
-        "toggle absent" preserve branch below is defensive, not reachable
-        from a real submission (mutation-confirmed dead).
-
-        boiler_flow_temp_entity has no toggle, so it's always written; that's
-        what lets an x-clear (an omitted key) actually reach processed as
-        empty, not the old value.
-        """
         if "external_data_sources" not in user_input:
             return
         section = user_input["external_data_sources"]
@@ -939,7 +867,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             submitted = (section.get(entity_key) or "").strip()
             if toggle_key in section:
                 use = section[toggle_key]
-            else:  # defensive, see docstring: not reachable from a real submission
+            else:  # defensive, the schema default always fills the toggle in
                 use = bool(submitted) or bool(existing.get(entity_key, ""))
             processed[entity_key] = submitted if use else ""
         processed["boiler_flow_temp_entity"] = section.get("boiler_flow_temp_entity") or ""
@@ -950,7 +878,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         processed: dict[str, Any],
         errors: dict[str, str],
     ) -> None:
-        """Flatten polling_api section inputs and validate intervals."""
         if "polling_api" in user_input:
             section = user_input["polling_api"]
             for key in [
@@ -968,15 +895,13 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 if key in section:
                     processed[key] = section[key]
 
-            # Fix persistence bug: explicitly handle custom intervals
             processed["custom_day_interval"] = section.get("custom_day_interval")
             processed["custom_night_interval"] = section.get("custom_night_interval")
 
-            # mobile_devices_frequent_sync (moved from mobile_tracking section)
             if "mobile_devices_frequent_sync" in section:
                 processed["mobile_devices_frequent_sync"] = section["mobile_devices_frequent_sync"]
 
-        # Validate custom day interval (0 = auto/adaptive)
+        # An interval of 0 means automatic and is stored as None.
         day_interval = processed.get("custom_day_interval")
         if day_interval is not None and day_interval == 0:
             processed["custom_day_interval"] = None
@@ -984,7 +909,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             errors["custom_day_interval"] = "interval_out_of_range"
             processed["custom_day_interval"] = None
 
-        # Validate custom night interval (0 = auto/adaptive)
         night_interval = processed.get("custom_night_interval")
         if night_interval is not None and night_interval == 0:
             processed["custom_night_interval"] = None
@@ -998,12 +922,10 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         processed: dict[str, Any],
         errors: dict[str, str],
     ) -> None:
-        """Flatten internet_bridge section: bridge credentials with collapsed-section preservation, checking a changed pair."""
         if "internet_bridge" not in user_input:
             return
         section = user_input["internet_bridge"]
         existing = self.config_entry.options
-        # Preserve existing credentials if section collapsed (no submitted values)
         bridge_serial = (section.get("bridge_serial") or "").strip()
         bridge_auth_key = (section.get("bridge_auth_key") or "").strip()
         processed["bridge_serial"] = bridge_serial or existing.get("bridge_serial", "")
@@ -1021,7 +943,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         processed: dict[str, Any],
         errors: dict[str, str],
     ) -> None:
-        """Flatten weather_compensation section: 14 WC tuning fields with min/max validation."""
         if "weather_compensation" not in user_input:
             return
         section = user_input["weather_compensation"]
@@ -1040,19 +961,17 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         ):
             if key in section:
                 processed[key] = section[key]
-        # Always set (None if cleared) — see _process_smart_comfort's comment.
+        # Always set, None when cleared, and removed again in async_step_advanced_settings.
         processed["wc_heating_system_preset"] = section.get("wc_heating_system_preset")
         processed["wc_smoothing_method"] = section.get("wc_smoothing_method")
         processed["wc_curve_shape"] = section.get("wc_curve_shape")
 
-        # Validate min_flow <= max_flow
         wc_min = processed.get("wc_min_flow_temp", 30.0)
         wc_max = processed.get("wc_max_flow_temp", 65.0)
         if wc_min > wc_max:
             errors["weather_compensation"] = "wc_min_exceeds_max"
 
     async def _load_zones_with_heating_power(self) -> list[dict[str, str]]:
-        """Load zones that have heatingPower for thermal analytics multi-select."""
         if not hasattr(self.config_entry, "runtime_data") or self.config_entry.runtime_data is None:
             return []
         coordinator = self.config_entry.runtime_data
@@ -1087,7 +1006,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         if not zones_info:
             return self.async_abort(reason="no_zones")
 
-        # Build zone options (exclude HOT_WATER, external sensors are heating/AC only)
         zone_options = [
             {"value": str(z.get("id")), "label": z.get("name", f"Zone {z.get('id')}")}
             for z in live_zones(zones_info, coordinator.data)
@@ -1122,12 +1040,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         *,
         is_heating: bool = False,
     ) -> dict[str, Any]:
-        """Flatten and process zone sensor config form sections into key-value pairs.
-
-        A field missing from its section dict means the user cleared it via the
-        frontend's × button; it comes out as None so the save loop below deletes
-        the per-zone override instead of overwriting it with a fallback.
-        """
+        """Flatten the zone form sections, where a cleared field comes out as None so the save loop deletes its override."""
         all_values: dict[str, Any] = {}
         existing = existing_config or {}
 
@@ -1145,8 +1058,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
 
         if "sensor_section" in user_input:
             s = user_input["sensor_section"]
-            # Same dead branch as _process_external_data_sources' outdoor_temp_entity:
-            # the toggle's schema default means HA already filled it in.
+            # The schema default fills each toggle in, so the fallbacks below only guard a missing key.
             submitted_temp = (s.get("external_temp_sensor") or "").strip()
             if "use_external_temp" in s:
                 use_ext_temp = s["use_external_temp"]
@@ -1159,7 +1071,9 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             else:
                 use_ext_hum = bool(submitted_hum) or bool(existing.get("external_humidity_sensor", ""))
             all_values["external_humidity_sensor"] = submitted_hum if use_ext_hum else ""
-            # SVC Mode select (only present for HEATING zones with external sensor)
+            all_values["zone_sensors_follow_external"] = bool(
+                s.get("zone_sensors_follow_external", existing.get("zone_sensors_follow_external", False)),
+            )
             if "svc_mode" in s:
                 all_values["svc_mode"] = s["svc_mode"]
             if "svc_offset_min_change" in s:
@@ -1192,9 +1106,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             s = user_input["temperature_section"]
             raw_min = s.get("min_temp")
             raw_max = s.get("max_temp")
-            # Clamp to absolute bounds so YAML-import / service-call paths
-            # that bypass the UI NumberSelector cannot persist out-of-range
-            # values (defense in depth).
+            # Clamped to the absolute bounds so a path that bypasses the UI selector cannot store an out-of-range value.
             clamped_min = (
                 max(ZONE_TEMP_MIN_FLOOR, min(float(raw_min), ZONE_TEMP_MAX_CEILING))
                 if raw_min is not None else None
@@ -1203,9 +1115,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 max(ZONE_TEMP_MIN_FLOOR, min(float(raw_max), ZONE_TEMP_MAX_CEILING))
                 if raw_max is not None else None
             )
-            # Inverted bounds (e.g. min=25, max=10 from hand-edit) would make
-            # the valve controller fall back to defaults at runtime. Swap
-            # here so the persisted values are at least self-consistent.
+            # Inverted bounds, such as min 25 and max 10 from a hand edit, are swapped so the stored pair is consistent.
             if clamped_min is not None and clamped_max is not None and clamped_min > clamped_max:
                 clamped_min, clamped_max = clamped_max, clamped_min
             all_values["min_temp"] = clamped_min
@@ -1252,11 +1162,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                 is_heating=zone_type == "HEATING",
             )
 
-            # SVC-active + sensor clear inline validation.
-            # Clearing the external sensor on a zone with an active SVC
-            # mode would silently deactivate the controller at runtime.
-            # Surface this as an inline schema error so the user knows
-            # the right mitigation (set SVC Mode to Off first).
+            # Clearing the external sensor of a zone with an active SVC mode would silently stop the controller, so it is an inline error.
             existing = zone_config_manager.get_zone_config(zone_id)
             prev_sensor = existing.get("external_temp_sensor", "")
             new_sensor = all_values.get("external_temp_sensor", "")
@@ -1297,19 +1203,16 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                         continue
                     await zone_config_manager.async_set_zone_value(zone_id, key, value)
 
-                # Return to menu (no config entry change, zone_config.json is separate)
+                # Zone values live outside the config entry, so the entry options are returned unchanged.
                 return self.async_create_entry(title="", data=self.config_entry.options)
 
-        # Load current values
         config = zone_config_manager.get_zone_config(zone_id)
 
-        # Current values with display-friendly transforms
         cur_heating = _pick_option(
             config.get("heating_type", HEATING_TYPE_RADIATOR), _HEATING_TYPE_KEYS, HEATING_TYPE_RADIATOR,
         )
         cur_ufh_buffer = config.get("ufh_buffer_minutes", 30)
         cur_adaptive = config.get("adaptive_preheat", "off")
-        # Handle legacy bool values from pre-migration configs
         if isinstance(cur_adaptive, bool):
             cur_adaptive = "active" if cur_adaptive else "off"
         cur_window_type = zone_config_manager.get_effective_window_type(
@@ -1321,6 +1224,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
         cur_svc_offset_min_change = config.get("svc_offset_min_change", 0.5)
         cur_use_ext_temp = bool(cur_temp_sensor)
         cur_use_ext_humidity = bool(cur_humidity_sensor)
+        cur_follow_external = bool(config.get("zone_sensors_follow_external", False))
         cur_overlay = _pick_option(
             str(zone_config_manager.get_effective_overlay_mode(zone_id, coordinator.overlay_mode)).lower(),
             OVERLAY_MODE_KEYS, OVERLAY_MODE_DEFAULT.lower(),
@@ -1338,9 +1242,7 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             cur_max_temp = config.get("max_temp", 25.0)
         cur_surface_offset = config.get("surface_temp_offset", 0.0)
 
-        # Built separately (not inline in the schema dict below) so its `vol.Required`
-        # markers don't force mypy to unify key types with the surrounding `vol.Optional`
-        # fields when this dict is conditionally empty.
+        # Built apart from the schema dict so mypy does not unify its vol.Required keys with the surrounding vol.Optional ones.
         svc_fields: dict[Any, Any] = {}
         if zone_type == "HEATING" and (cur_temp_sensor or cur_use_ext_temp):
             svc_fields[vol.Required("svc_mode", default=cur_svc_mode)] = SelectSelector(
@@ -1360,7 +1262,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                     ),
                 )
 
-        # Built separately like svc_fields; heating zones only (AC and hot water never take HomeKit overlay writes).
         route_fields: dict[Any, Any] = {}
         if zone_type == "HEATING":
             route_fields[vol.Optional("write_route", description={"suggested_value": cur_write_route})] = (
@@ -1377,7 +1278,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
             step_id="zone_sensor_config",
             data_schema=vol.Schema(
                 {
-                    # === Temperature Limits === (fundamental boundaries first)
                     vol.Required("temperature_section"): data_entry_flow.section(
                         vol.Schema(
                             {
@@ -1423,7 +1323,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                         ),
                         {"collapsed": False},
                     ),
-                    # === Heating System === (physical hardware)
                     vol.Required("heating_section"): data_entry_flow.section(
                         vol.Schema(
                             {
@@ -1458,7 +1357,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                         ),
                         {"collapsed": False},
                     ),
-                    # === External Sensors === (augments Tado's built-in sensors)
                     vol.Required("sensor_section"): data_entry_flow.section(
                         vol.Schema(
                             {
@@ -1486,12 +1384,14 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                                         domain="sensor", device_class="humidity",
                                     ),
                                 ),
+                                vol.Optional(
+                                    "zone_sensors_follow_external", default=cur_follow_external,
+                                ): BooleanSelector(),
                                 **svc_fields,
                             },
                         ),
                         {"collapsed": True},
                     ),
-                    # === Smart Features === (depends on sensors above)
                     vol.Required("comfort_section"): data_entry_flow.section(
                         vol.Schema(
                             {
@@ -1508,7 +1408,6 @@ class TadoCEOptionsFlow(config_entries.OptionsFlow):
                         ),
                         {"collapsed": True},
                     ),
-                    # === Manual Temperature Override === (runtime control)
                     vol.Required("overlay_section"): data_entry_flow.section(
                         vol.Schema(
                             {

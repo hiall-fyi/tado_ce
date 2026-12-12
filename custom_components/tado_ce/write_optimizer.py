@@ -1,14 +1,4 @@
-"""Tado CE API write optimisation: guard, debounce, queue.
-
-Four primitives the climate / water_heater / switch entities use to
-keep redundant or rapid-fire calls off the cloud API: `ActionGuard`
-skips calls whose requested state already matches current state,
-`ActionDebouncer` collapses bursts within a per-zone window,
-`DeviceSyncQueue` serialises device-level writes with a configurable
-gap, `ResumeGuard` skips a schedule-resume call for a zone with
-no active overlay. All four are zone-/entity-scoped, none mutate
-state on their own.
-"""
+"""Guard, debounce and queue primitives that keep redundant or rapid-fire calls off the cloud API."""
 
 from __future__ import annotations
 
@@ -38,7 +28,6 @@ RESUME_TRUST_MARGIN: Final[float] = 1.5
 
 
 def _log_task_exception(task: asyncio.Task[object]) -> None:
-    """Log uncaught exceptions from fire-and-forget tasks at warning level."""
     if not task.cancelled() and task.exception() is not None:
         _LOGGER.warning("Write Optimiser: background task failed: %s", task.exception())
 
@@ -47,8 +36,7 @@ def held_data_unconfirmed(coordinator: TadoDataUpdateCoordinator, zone_id: str |
     """True while polling is paused, the zone's last write is of unknown outcome or the zone fetch is older than the trusted window: the data on hand cannot say what Tado holds, so no guard may skip on it."""
     if getattr(coordinator, "polling_paused", False) is True:
         return True
-    ledger = getattr(coordinator, "write_ledger", None)
-    if zone_id is not None and ledger is not None and ledger.unconfirmed(zone_id) is True:
+    if zone_id is not None and coordinator.write_ledger.unconfirmed(zone_id) is True:
         return True
     # Cloud-derived card state can change in the Tado app, so only a recent zone fetch can confirm it.
     stamp = coordinator.last_zone_fetch_ts()
@@ -135,7 +123,6 @@ class ActionDebouncer:
     """Per-zone debouncer for write callbacks (collapses bursts within a window)."""
 
     def __init__(self, default_window: float = 3.0) -> None:
-        """Initialise the debouncer with a default window in seconds."""
         self._pending: dict[str, asyncio.TimerHandle] = {}
         self._pending_coros: dict[str, Callable[[], Awaitable[None]]] = {}
         self._default_window: float = default_window
@@ -146,7 +133,6 @@ class ActionDebouncer:
         self.on_cancel: Callable[[str], None] | None = None
 
     def _get_loop(self) -> asyncio.AbstractEventLoop:
-        """Return the cached event loop, acquiring it on first call."""
         if self._loop is None:
             self._loop = asyncio.get_running_loop()
         return self._loop
@@ -157,12 +143,7 @@ class ActionDebouncer:
         callback: Callable[[], Awaitable[None]],
         window: float | None = None,
     ) -> None:
-        """Run `callback` after the debounce window, cancelling any pending call.
-
-        A non-positive window short-circuits the debounce and runs the
-        callback immediately, useful for tests and for callers that
-        want a synchronous "no debounce" path. Once cancel_all has closed the debouncer it runs nothing.
-        """
+        """Run `callback` after the debounce window, replacing any pending call; a non-positive window runs it at once and a closed debouncer runs nothing."""
         if self._closed:
             return
 
@@ -191,7 +172,6 @@ class ActionDebouncer:
         self._pending[zone_id] = handle
 
     def _drop_pending(self, zone_id: str) -> bool:
-        """Drop the zone's waiting call; True when one was waiting."""
         handle = self._pending.pop(zone_id, None)
         if handle is not None:
             handle.cancel()
@@ -204,7 +184,7 @@ class ActionDebouncer:
             self.on_cancel(zone_id)
 
     def cancel_all(self) -> None:
-        """Cancel every pending debounce and refuse new ones (called during integration unload)."""
+        """Cancel every pending debounce and refuse new ones."""
         self._closed = True
         if self._pending:
             _LOGGER.warning(
@@ -233,14 +213,7 @@ class ActionDebouncer:
 
 @dataclass
 class DeviceOperation:
-    """One queued device-level API operation with a completion future.
-
-    `done` is resolved by `DeviceSyncQueue._process_queue` when the
-    callback finishes. Callers that care about the outcome, beyond
-    "was the operation accepted into the queue", should await this
-    future; the queue itself no longer swallows False-return or
-    raised exceptions silently.
-    """
+    """One queued device-level API operation, whose `done` future the queue resolves when the callback finishes."""
 
     device_serial: str
     operation_name: str
@@ -255,7 +228,6 @@ class DeviceSyncQueue:
     """Runs device-level API operations one at a time, user-initiated first, FIFO inside each group."""
 
     def __init__(self, delay: float = 1.0, max_depth: int = 20, cloud_held: Callable[[], bool] | None = None) -> None:
-        """Initialise the queue with the between-op delay, capacity and an optional cloud-hold reader."""
         self._cloud_held = cloud_held
         self._queue: asyncio.PriorityQueue[tuple[int, int, DeviceOperation]] = asyncio.PriorityQueue(maxsize=max_depth)
         self._arrivals: int = 0
@@ -267,12 +239,7 @@ class DeviceSyncQueue:
     async def enqueue(
         self, operation: DeviceOperation,
     ) -> tuple[bool, asyncio.Future[bool]]:
-        """Add an operation to the queue, returning (accepted, completion_future).
-
-        `accepted` is False when the queue is full. In that case the
-        completion future is already resolved to False so callers
-        awaiting it never block.
-        """
+        """Add an operation to the queue and return (accepted, completion future); a full queue gives False and a future already resolved to False."""
         loop = asyncio.get_running_loop()
         done: asyncio.Future[bool] = loop.create_future()
         operation.done = done
@@ -307,11 +274,6 @@ class DeviceSyncQueue:
         return True, done
 
     async def _process_queue(self) -> None:
-        """Drain the queue, user-initiated first, with `_delay` between operations.
-
-        Fail-forward: a single operation raising or returning False
-        does not stop the queue: the next operation still runs.
-        """
         is_first = True
         refused = 0
         while not self._queue.empty() and not self._shutdown_event.is_set():
@@ -358,13 +320,12 @@ class DeviceSyncQueue:
             _LOGGER.debug("Write Optimiser: device-sync queue: cloud holds, %d operation(s) not sent", refused)
 
     def _is_cloud_held(self) -> bool:
-        """Return True when the cloud-hold reader says so; a reader that raises counts as not held."""
         if self._cloud_held is None:
             return False
         try:
             return bool(self._cloud_held())
         except Exception:
-            # Broad on purpose: a broken health reader must not stop device writes, today's behaviour applies.
+            # Broad on purpose: a broken health reader must not stop device writes, so the cloud counts as not held.
             _LOGGER.warning("Write Optimiser: cloud_held check failed, treating the cloud as not held", exc_info=True)
             return False
 
@@ -423,11 +384,11 @@ class ResumeGuard:
         if held_data_unconfirmed(coordinator, zone_id) or not coordinator.zone_data_covers_own_write(zone_id):
             return False
         # A write in flight or waiting for the zone's slot is not in the data yet, so the schedule it is about to replace is no reason to skip.
-        ledger = getattr(coordinator, "write_ledger", None)
-        if ledger is not None and ledger.busy(zone_id) is True:
+        ledger = coordinator.write_ledger
+        if ledger.busy(zone_id) is True:
             return False
         # A change still owed was sent over HomeKit and is not in data from before the outage; `owed_before` is the caller's read from before it superseded the entry.
-        if owed_before or (ledger is not None and ledger.owes_change(zone_id) is True):
+        if owed_before or ledger.owes_change(zone_id) is True:
             return False
         coord_data = coordinator.data or {}
         zone_data = get_zone_state(coord_data, zone_id) or {}

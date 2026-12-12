@@ -24,10 +24,6 @@ if TYPE_CHECKING:
     from .insight_history import InsightHistoryTracker
 
 
-# ============================================================================
-# Causal analysis templates for correlation groups
-# ============================================================================
-
 CAUSAL_TEMPLATES: dict[str, dict[str, str]] = {
     "humidity_problem": {
         "chain": "Sustained high humidity \u2192 mold risk rising \u2192 condensation risk",
@@ -54,10 +50,6 @@ CAUSAL_TEMPLATES: dict[str, dict[str, str]] = {
     },
 }
 
-
-# ============================================================================
-# Category grouping map for actions_needed
-# ============================================================================
 
 CATEGORY_MAP: dict[str, tuple[str, list[str]]] = {
     "environment": ("\U0001f321\ufe0f Environment", [
@@ -86,16 +78,11 @@ CATEGORY_MAP: dict[str, tuple[str, list[str]]] = {
     ]),
 }
 
-# Reverse lookup: insight_type → (category_key, display_label)
 _INSIGHT_TO_CATEGORY: dict[str, tuple[str, str]] = {}
 for _cat_key, (_cat_label, _cat_types) in CATEGORY_MAP.items():
     for _itype in _cat_types:
         _INSIGHT_TO_CATEGORY[_itype] = (_cat_key, _cat_label)
 
-
-# ============================================================================
-# Duration extraction from recommendation text
-# ============================================================================
 
 _DURATION_RE = re.compile(
     r"(?:"
@@ -108,21 +95,12 @@ _DURATION_RE = re.compile(
 )
 
 
-# ============================================================================
-# Health score deductions per priority level
-# ============================================================================
-
 _HEALTH_DEDUCTIONS: dict[InsightPriority, int] = {
     InsightPriority.CRITICAL: 25,
     InsightPriority.HIGH: 15,
     InsightPriority.MEDIUM: 8,
     InsightPriority.LOW: 3,
 }
-
-
-# ============================================================================
-# Presentation functions
-# ============================================================================
 
 
 def get_insight_priority(insight_type: str, severity: str) -> InsightPriority:
@@ -152,7 +130,6 @@ def get_insight_priority(insight_type: str, severity: str) -> InsightPriority:
 
 
 def _get_action_label(insight_type: str) -> str:
-    """Map insight_type to a user-friendly action label for grouping."""
     action_map = {
         "battery": "Replace batteries",
         "connection": "Check device connection",
@@ -193,13 +170,7 @@ def escalate_priorities(
     history: InsightHistoryTracker,
     now: datetime,
 ) -> list[Insight]:
-    """Return new list with escalated priorities based on persistence duration.
-
-    Pure function: does not mutate input insights or history.
-    Insights not in ESCALATION_RULES keep their original priority.
-    Escalated priority is always >= base priority (monotonic).
-    Escalated priority is capped at CRITICAL (4).
-    """
+    """Return a new list with priorities escalated by persistence duration, leaving the inputs and history untouched."""
     result: list[Insight] = []
     for insight in insights:
         rules = ESCALATION_RULES.get(insight.insight_type)
@@ -239,10 +210,8 @@ def _build_causal_recommendation(
     grp_key: str,
     members: list[Insight],
 ) -> str:
-    """Build a causal-analysis recommendation for correlated insights."""
     template = CAUSAL_TEMPLATES.get(grp_key)
     if template is None:
-        # Fallback: join action labels (legacy behaviour)
         type_labels = [_get_action_label(m.insight_type) for m in members]
         return (
             f"{zone_name}: {grp_key.replace('_', ' ').title()} "
@@ -310,20 +279,14 @@ def correlate_insights(
 
 
 def calculate_insight_health_score(insights: list[Insight]) -> int:
-    """Calculate home health score (0\u2013100, higher = healthier).
-
-    Starts at 100 and deducts per insight based on priority.
-    Floor at 0. Score of 100 = no active insights.
-    """
+    """Return the home health score, 100 minus a deduction per insight by priority, floored at 0."""
     score = 100
     for insight in insights:
         score -= _HEALTH_DEDUCTIONS.get(insight.priority, 0)
     return max(score, 0)
 
 
-
 def _narrative_zone_str(zones: list[str]) -> str:
-    """Format zone names with natural language joining."""
     if not zones:
         return ""
     if len(zones) == 1:
@@ -334,7 +297,6 @@ def _narrative_zone_str(zones: list[str]) -> str:
 
 
 def _narrative_urgency_reason(label: str, grp: dict[str, Any]) -> str:
-    """Build an urgency reason clause based on insight type and duration."""
     insight_type = _reverse_action_label(label)
     dur = grp.get("max_duration_days", 0)
 
@@ -352,14 +314,12 @@ def _narrative_urgency_reason(label: str, grp: dict[str, Any]) -> str:
             return f"reported {dur} days ago"
         return "needs attention"
 
-    # General fallback
     if dur >= 2:
         return f"reported {dur} days ago"
     return ""
 
 
 def _narrative_build_primary(label: str, grp: dict[str, Any]) -> str:
-    """Build the primary narrative sentence for the top action."""
     zones = grp["zones"]
     zs = _narrative_zone_str(zones)
     reason = _narrative_urgency_reason(label, grp)
@@ -371,13 +331,11 @@ def _narrative_build_primary(label: str, grp: dict[str, Any]) -> str:
 
 
 def _narrative_build_secondary(label: str, grp: dict[str, Any]) -> str:
-    """Build a brief secondary mention for one extra action."""
     zones = grp["zones"]
     zs = _narrative_zone_str(zones)
     insight_type = _reverse_action_label(label)
     verb = "are" if len(zones) > 1 else "is"
 
-    # Use short phrasing depending on type
     if insight_type == "comfort" and zs:
         return f"{zs} {verb} also running cold."
     if insight_type in ("mold_risk", "condensation") and zs:
@@ -391,7 +349,6 @@ def _narrative_build_secondary(label: str, grp: dict[str, Any]) -> str:
 def _build_narrative_summary(
     sorted_actions: list[tuple[str, dict[str, Any]]],
 ) -> str:
-    """Build a narrative summary focusing on the single most urgent action."""
     if not sorted_actions:
         return "All zones are running well \u2014 no issues detected."
 
@@ -406,13 +363,10 @@ def _build_narrative_summary(
         candidate = f"{primary}{secondary}"
         result = candidate if len(candidate) <= SUMMARY_MAX_LENGTH else primary
 
-    # Final length guard
     if len(result) > SUMMARY_MAX_LENGTH:
         result = result[: SUMMARY_MAX_LENGTH - 1] + "\u2026"
 
     return result
-
-
 
 
 def build_flat_action_list(
@@ -427,7 +381,6 @@ def build_flat_action_list(
         zones = grp["zones"]
         dur = grp.get("max_duration_days", 0)
 
-        # Consistent duration phrasing per insight type
         dur_suffix = ""
         if dur >= 2:
             insight_type = _reverse_action_label(label)
@@ -454,9 +407,7 @@ def build_flat_action_list(
     return [s.rstrip(".") for s, _ in items]
 
 
-
 def _reverse_action_label(label: str) -> str:
-    """Reverse-lookup an action label to its insight_type."""
     _label_to_type = {
         "Replace batteries": "battery",
         "Check device connection": "connection",
@@ -492,9 +443,7 @@ def _reverse_action_label(label: str) -> str:
     return _label_to_type.get(label, label.lower().replace(" ", "_"))
 
 
-
 def _extract_max_duration_days(recommendation: str) -> int:
-    """Extract the maximum duration in days from a recommendation string."""
     dur_days = 0
     for m in _DURATION_RE.finditer(recommendation):
         for g in m.groups():
@@ -510,7 +459,6 @@ def _extract_max_duration_days(recommendation: str) -> int:
 def _collect_insights_and_zones(
     zone_insights: dict[str, list[Insight]],
 ) -> tuple[list[Insight], set[str]]:
-    """Collect all insights and zone names from zone_insights dict."""
     all_insights: list[Insight] = []
     all_zone_names: set[str] = set()
     for zone_name, insights in zone_insights.items():
@@ -526,7 +474,6 @@ def _collect_insights_and_zones(
 def _group_insights_by_action(
     all_insights: list[Insight],
 ) -> dict[str, dict[str, Any]]:
-    """Group insights by action label, tracking zones, priority, and duration."""
     action_groups: dict[str, dict[str, Any]] = {}
     for insight in all_insights:
         label = _get_action_label(insight.insight_type)
@@ -580,14 +527,12 @@ def aggregate_home_insights(
     }
 
 
-
 def _deviation_warmer_msg(
     zone_name: str,
     abs_dev: float,
     current_temp: float | None,
     historical_avg: float | None,
 ) -> str:
-    """Build recommendation for significantly warmer deviation."""
     if current_temp is not None and historical_avg is not None:
         return (
             f"{zone_name}: {abs_dev:.1f}\u00b0C warmer than usual "
@@ -601,7 +546,6 @@ def _deviation_warmer_msg(
 
 
 def _deviation_above_msg(zone_name: str, abs_dev: float, current_temp: float | None) -> str:
-    """Build recommendation for moderately above-average deviation."""
     if current_temp is not None:
         return (
             f"{zone_name}: {abs_dev:.1f}\u00b0C above average "
@@ -616,7 +560,6 @@ def _deviation_colder_msg(
     current_temp: float | None,
     historical_avg: float | None,
 ) -> str:
-    """Build recommendation for significantly colder deviation."""
     if current_temp is not None and historical_avg is not None:
         return (
             f"{zone_name}: {abs_dev:.1f}\u00b0C colder than usual "
@@ -630,7 +573,6 @@ def _deviation_colder_msg(
 
 
 def _deviation_below_msg(zone_name: str, abs_dev: float, current_temp: float | None) -> str:
-    """Build recommendation for moderately below-average deviation."""
     if current_temp is not None:
         return (
             f"{zone_name}: {abs_dev:.1f}\u00b0C below average "
@@ -646,7 +588,7 @@ def calculate_historical_deviation_recommendation(
     historical_avg: float | None = None,
     sample_count: int = 0,
 ) -> str:
-    """Calculate SMART recommendation for historical temperature deviation."""
+    """Return a recommendation when a zone's temperature deviates from its history by more than the normal band, else an empty string."""
     if deviation is None or sample_count < TEMP_DEVIATION_MIN_SAMPLES:
         return ""
 
@@ -670,21 +612,14 @@ def calculate_historical_deviation_recommendation(
     return ""
 
 
-# ============================================================================
-# Weekly digest
-# ============================================================================
-
-
 @dataclass
 class _WeeklyStats:
-    """Intermediate stats collected from insight history entries."""
-
     active_count: int
     resolved_count: int
     type_counts: dict[str, int]
     zone_counts: dict[str, int]
     longest: tuple[str, str | None, float] | None  # (type, zone, days)
-    active_keys: set[str]  # set of "type:zone" keys active this period
+    active_keys: set[str]
 
 
 def _collect_weekly_stats(
@@ -692,7 +627,6 @@ def _collect_weekly_stats(
     week_start: datetime,
     now: datetime,
 ) -> _WeeklyStats:
-    """Collect weekly insight statistics from history entries."""
     type_counts: dict[str, int] = {}
     zone_counts: dict[str, int] = {}
     longest: tuple[str, str | None, float] | None = None
@@ -711,7 +645,6 @@ def _collect_weekly_stats(
         if last_seen < week_start:
             continue
 
-        # Skip entries that started after this window closed
         if first_seen > now:
             continue
 
@@ -744,7 +677,6 @@ def _collect_weekly_stats(
 
 
 def _natural_join(items: list[str]) -> str:
-    """Join a list of strings with natural language (commas + 'and')."""
     if not items:
         return ""
     if len(items) == 1:
@@ -755,13 +687,12 @@ def _natural_join(items: list[str]) -> str:
 
 
 def _group_keys_by_type(keys: set[str]) -> dict[str, list[str]]:
-    """Group issue keys by insight type, collecting zone names."""
     type_zones: dict[str, list[str]] = {}
     for key in sorted(keys):
         parts = key.split(":", 1)
         itype = parts[0]
         zone = parts[1] if len(parts) > 1 else None
-        # Skip internal zone prefixes (e.g. "_hub" for cross-zone insights)
+        # A zone starting with an underscore, such as "_hub", is an internal placeholder and not a room.
         if zone and zone.startswith("_"):
             zone = None
         if itype not in type_zones:
@@ -772,7 +703,6 @@ def _group_keys_by_type(keys: set[str]) -> dict[str, list[str]]:
 
 
 def _describe_issue_keys(keys: set[str]) -> str:
-    """Describe a set of issue keys as a readable phrase grouped by insight type."""
     type_zones = _group_keys_by_type(keys)
 
     fragments: list[str] = []
@@ -787,7 +717,6 @@ def _describe_issue_keys(keys: set[str]) -> str:
 
 
 def _describe_resolved_keys(keys: set[str]) -> str:
-    """Describe resolved issue keys as a readable sentence grouped by insight type."""
     type_counts: dict[str, int] = {}
     for key in keys:
         itype = key.split(":", 1)[0]
@@ -799,7 +728,6 @@ def _describe_resolved_keys(keys: set[str]) -> str:
         readable = itype.replace("_", " ")
         return f"1 {readable} issue was resolved."
 
-    # Multiple resolved: group by type
     parts: list[str] = []
     for itype, count in sorted(type_counts.items()):
         readable = itype.replace("_", " ")

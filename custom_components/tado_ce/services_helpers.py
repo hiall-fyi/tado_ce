@@ -22,10 +22,13 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
+class UnknownWriteOutcome(Exception):  # noqa: N818
+    """A write timed out or lost its connection, so Tado may or may not have applied it."""
+
+
 async def _verify_unknown_outcome(
     hass: HomeAssistant, coordinator: TadoDataUpdateCoordinator, zone_id: str, refresh_entity_id: str | None, stamp_write: bool,
 ) -> None:
-    """Mark the zone unconfirmed after a timeout or lost connection and ask for one zone fetch to show what Tado holds."""
     # "" is a non-zone call; a write that stamps nothing (an offset) leaves the zone's overlay as it was.
     if zone_id and stamp_write:
         coordinator.write_ledger.mark_unknown(zone_id)
@@ -46,8 +49,9 @@ async def run_service_call(
     stamp_write: bool = True,
     cancels_pending_write: bool = True,
     own_power_off: bool | None = None,
+    raise_unknown: bool = False,
 ) -> bool:
-    """Cloud write with timeout + capture-on-success + immediate refresh; bool return signals user-visible success."""
+    """Cloud write with timeout + capture-on-success + immediate refresh; False is a refusal, and a timeout is False unless `raise_unknown` raises UnknownWriteOutcome."""
     from .api_client import raising_network_errors
     from .error_dispatch import dispatch_to_service_call
     from .exceptions import TadoAuthError, TadoBlockedError, TadoRateLimitError
@@ -69,6 +73,8 @@ async def run_service_call(
             reason, zone_id,
         )
         await _verify_unknown_outcome(hass, coordinator, zone_id, refresh_entity_id, stamp_write)
+        if raise_unknown:
+            raise UnknownWriteOutcome from None
         return False
     except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as e:
         dispatch_to_service_call(e, coordinator.config_entry, hass)
@@ -78,6 +84,8 @@ async def run_service_call(
             reason, zone_id, mask_api_url(str(e) or type(e).__name__),
         )
         await _verify_unknown_outcome(hass, coordinator, zone_id, refresh_entity_id, stamp_write)
+        if raise_unknown:
+            raise UnknownWriteOutcome from e
         return False
     finally:
         # A wait that is cancelled never awaited the coroutine; closing it keeps the loop from warning.

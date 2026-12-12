@@ -25,12 +25,10 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# HTTP timeout for OAuth token refresh (15s, auth endpoint should be fast)
 _TOKEN_REFRESH_TIMEOUT = aiohttp.ClientTimeout(total=15)
 
 
 def _retry_after_seconds(header: str | None) -> int:
-    """Return a Retry-After header as whole non-negative seconds; anything unusable counts as 0."""
     try:
         seconds = int(float(header)) if header else 0
     except (ValueError, TypeError, OverflowError):
@@ -39,14 +37,6 @@ def _retry_after_seconds(header: str | None) -> int:
 
 
 class _AuthHost(Protocol):
-    """Attribute contract the host class must satisfy for the auth mixin.
-
-    Mixes host-provided attributes (`_session`, `_access_token`,
-    `_config_entry` etc. set in `TadoApiClient.__init__`) with
-    mixin-provided members (`TOKEN_CACHE_DURATION`,
-    `_refresh_token`) so `self: _AuthHost` resolves on every method.
-    """
-
     _session: aiohttp.ClientSession
     _hass: HomeAssistant | None
     _access_token: str | None
@@ -72,28 +62,16 @@ class _AuthHost(Protocol):
 
 
 class TadoAuthMixin:
-    """OAuth refresh-token plumbing for `TadoApiClient`.
+    """OAuth refresh-token plumbing for `TadoApiClient`, with the config entry as the source of the refresh token."""
 
-    The host class must satisfy `_AuthHost`. ConfigEntry is the
-    source of truth for the refresh token; rotated tokens are
-    persisted back through `async_update_entry`.
-    """
-
-    # Explicit annotation so mypy doesn't narrow from the datetime
-    # assignment inside _refresh_token.
     _token_expiry: datetime | None
 
-    # Tado access tokens are valid for ~10 minutes; we refresh at 5
-    # to leave headroom for clock skew and one retry.
     TOKEN_CACHE_DURATION = 300
 
-    # The last classified outcome, so a caller can tell what its own token attempt just recorded.
     _last_noted_event: CloudEvent | None = None
 
-    # Failed token refresh attempts since the last success, so a streak warns once.
     _refresh_failure_streak: int = 0
 
-    # Set after the first refresh-token rotation of this client was logged at INFO.
     _rotation_logged: bool = False
 
     @property
@@ -109,29 +87,19 @@ class TadoAuthMixin:
         exhausted: bool = False,
         reset_cap_seconds: float | None = None,
     ) -> None:
-        """Record a classified cloud outcome on the shared CloudHealth; the one production caller of `record`."""
+        """Record a classified cloud outcome on the shared CloudHealth."""
         self._last_noted_event = event
         health = getattr(self, "_cloud_health", None)
         if health is not None:
             health.record(event, retry_after=retry_after, exhausted=exhausted, reset_cap_seconds=reset_cap_seconds)
 
-    # --- Config I/O ---
-
     async def _load_config(self: _AuthHost) -> dict[str, Any]:
-        """Build a config dict from injected values (no file I/O, ConfigEntry is canonical)."""
         return {
             "home_id": self._home_id,
             "refresh_token": self._injected_refresh_token,
         }
 
     async def _save_config(self: _AuthHost, config: dict[str, Any]) -> None:
-        """Persist a rotated refresh token to ConfigEntry and refresh the runtime cache.
-
-        ConfigEntry is the sole source of truth for auth credentials.
-        The DataLoader "config" cache is updated in-memory for runtime
-        consumers, but its Store entry is deliberately left alone: a
-        rotated token must not be written to disk twice.
-        """
         if self._hass and self._config_entry:
             new_data = {**self._config_entry.data, **config}
             self._hass.config_entries.async_update_entry(
@@ -139,9 +107,8 @@ class TadoAuthMixin:
             )
 
         if self._data_loader is not None:
+            # Memory only: the rotated token must not also be written to the Store.
             self._data_loader.update_cache("config", config)
-
-    # --- Token Management ---
 
     async def get_access_token(self: _AuthHost) -> str | None:
         """Return a valid access token, refreshing under lock when expired."""
@@ -153,7 +120,6 @@ class TadoAuthMixin:
             return await self._refresh_token()
 
     def _log_refresh_failure(self: _AuthHost, msg: str, *args: object, exc_info: bool = False) -> None:
-        """Log a transient token refresh failure: a WARNING for the first of a streak, DEBUG for the repeats."""
         first = self._refresh_failure_streak == 0
         self._refresh_failure_streak += 1
         if first:
@@ -164,7 +130,6 @@ class TadoAuthMixin:
     async def _handle_successful_token_response(
         self: _AuthHost, data: dict[str, Any], config: dict[str, Any], refresh_token: str,
     ) -> str | None:
-        """Persist a rotated refresh token and cache the new access token + expiry."""
         self._access_token = data.get("access_token")
         new_refresh_token = data.get("refresh_token")
 
@@ -198,9 +163,6 @@ class TadoAuthMixin:
                     "to ConfigEntry",
                 )
 
-        # RFC 6749 §5.1: honour `expires_in` when present. Fall back
-        # to TOKEN_CACHE_DURATION when missing, malformed, or
-        # implausibly short (would force per-call refreshes).
         expires_in_raw = data.get("expires_in")
         try:
             expires_in = int(expires_in_raw) if expires_in_raw is not None else self.TOKEN_CACHE_DURATION
@@ -222,7 +184,6 @@ class TadoAuthMixin:
         refresh_token: str,
         attempt: int,
     ) -> str | CloudEvent | None:
-        """Run one HTTP refresh attempt; return the token, a 5xx event to classify, or None to retry."""
         async with self._session.post(
             f"{TADO_AUTH_URL}/token",
             data={
@@ -278,10 +239,7 @@ class TadoAuthMixin:
                     "HA will request re-authentication",
                     resp.status,
                 )
-                # Don't null the refresh_token here. A transient 401
-                # (server glitch) would otherwise permanently
-                # invalidate a working token. Let HA's reauth flow
-                # decide whether the user needs to re-log-in.
+                # The refresh token is not cleared here, so a transient 401 cannot invalidate a working token.
                 self.note_cloud(CloudEvent.TOKEN_INVALID_GRANT)  # type: ignore[attr-defined]
                 raise TadoAuthError("Refresh token invalid (auth failure)")
 
@@ -290,9 +248,7 @@ class TadoAuthMixin:
                     "Auth: refresh request rejected (HTTP %s): %s",
                     resp.status, error_text[:200],
                 )
-                # A 4xx other than 401/403 means the refresh request shape is
-                # wrong, not a transient CDN block, so retrying won't help.
-                # Raise so the coordinator triggers reauth.
+                # Any other 4xx means the request itself is wrong, so retrying cannot help.
                 self.note_cloud(CloudEvent.TOKEN_OTHER_4XX)  # type: ignore[attr-defined]
                 raise TadoAuthError(
                     f"Token refresh rejected (HTTP {resp.status}): {error_text[:80]}",
@@ -304,7 +260,6 @@ class TadoAuthMixin:
             return None
 
     async def _refresh_token(self: _AuthHost) -> str | None:
-        """Refresh the access token, retrying transient 403 / network errors with backoff."""
         config = await self._load_config()
         refresh_token = config.get("refresh_token")
 
@@ -326,8 +281,6 @@ class TadoAuthMixin:
                     last_event = result
                 elif result is not None:
                     return result  # type: ignore[no-any-return]
-                # `None` or an event here means a retryable answer: fall
-                # through to the backoff and try again.
             except (TadoAuthError, TadoRateLimitError, TadoBlockedError):
                 raise
             except aiohttp.ClientError:
@@ -349,6 +302,7 @@ class TadoAuthMixin:
                 self.note_cloud(CloudEvent.TOKEN_TIMEOUT)  # type: ignore[attr-defined]
                 return None
             except Exception:
+                # Broad on purpose: any failure of one refresh attempt is logged and the next poll retries it.
                 self._log_refresh_failure(
                     "Auth: unexpected error during token refresh, "
                     "will retry on next poll",

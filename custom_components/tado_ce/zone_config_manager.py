@@ -1,4 +1,4 @@
-"""Tado CE zone configuration manager: per-zone overrides + listener fan-out."""
+"""Per-zone setting overrides with listener fan-out."""
 
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _resolve_capability_temp_limit(zone_capabilities: dict[str, Any], limit_type: str, default: float) -> float:
-    """Read `min` / `max` temperature for the first AC mode that exposes one."""
     for mode in ("COOL", "HEAT", "AUTO", "DRY"):
         if mode in zone_capabilities and "temperatures" in zone_capabilities[mode]:
             temp_caps = zone_capabilities[mode]["temperatures"].get("celsius") or {}
@@ -42,7 +41,6 @@ class ZoneConfigManager:
     """Per-zone settings store + listener fan-out, backed by DataLoader's auxiliary store."""
 
     def __init__(self, hass: HomeAssistant, home_id: str, data_loader: DataLoader) -> None:
-        """Initialise the manager (does not load, call `async_load` after construction)."""
         self._hass = hass
         self._home_id = home_id
         self._data_loader = data_loader
@@ -58,27 +56,20 @@ class ZoneConfigManager:
         else:
             self._config = {}
 
-        # Cumulative migrations applied on every load, cheap, and
-        # ensures users on older schemas get cleaned up the next
-        # time they open Options.
+        # Cheap migrations run on every load, so an older schema is cleaned up on the next start.
         migrated = False
         for zone_cfg in self._config.values():
             ap = zone_cfg.get("adaptive_preheat")
             if isinstance(ap, bool):
                 zone_cfg["adaptive_preheat"] = "active" if ap else "off"
                 migrated = True
-            # `temp_offset` was a v2.x key that never reached the
-            # cloud: strip on sight.
             if "temp_offset" in zone_cfg:
                 del zone_cfg["temp_offset"]
                 migrated = True
-            # `smart_comfort_mode` had no per-zone reader: strip on sight.
             if "smart_comfort_mode" in zone_cfg:
                 del zone_cfg["smart_comfort_mode"]
                 migrated = True
-            # `smart_valve_control` (bool) → `svc_mode` (str):
-            # the new shape supports `valve_target` / `cycle` /
-            # `off`, the old bool only covered on/off.
+            # The old boolean becomes valve_target when on and off when off, and an existing svc_mode wins.
             svc_bool = zone_cfg.pop("smart_valve_control", None)
             if svc_bool is not None:
                 migrated = True
@@ -107,8 +98,6 @@ class ZoneConfigManager:
         """Return the merged config for a zone: defaults + user overrides."""
         zone_config = self._config.get(str(zone_id), {})
         merged = {**DEFAULT_ZONE_CONFIG, **zone_config}
-        # In-memory `adaptive_preheat` migration covers stale
-        # caches that were loaded before `async_load` ran.
         ap = merged.get("adaptive_preheat")
         if isinstance(ap, bool):
             merged["adaptive_preheat"] = "active" if ap else "off"
@@ -127,11 +116,11 @@ class ZoneConfigManager:
         return config.get(key, default)
 
     def _notify_listeners(self, zone_id: str, key: str, value: Any) -> None:
-        """Fan out one config change to every listener, isolating exceptions per-listener."""
         for listener in self._listeners:
             try:
                 listener(zone_id, key, value)
             except Exception:
+                # Broad on purpose: one listener failing must not stop the other listeners from getting the update.
                 _LOGGER.warning(
                     "Zone Config: listener raised while handling "
                     "zone %s key %s, continuing with the next "
@@ -188,18 +177,14 @@ class ZoneConfigManager:
         self._listeners.append(callback)
 
         def _remove_listener() -> None:
-            """Idempotent unsubscribe: `suppress(ValueError)` covers double-removal races."""
             with suppress(ValueError):
                 self._listeners.remove(callback)
 
         return _remove_listener
 
     def get_effective_window_type(self, zone_id: str, config_manager: ConfigurationManager) -> str:
-        """Resolve the zone's window type: explicit per-zone override, else the live global setting.
-
-        Never caches config_manager's value: Global Window Type is a user-editable
-        Advanced Settings option.
-        """
+        """Resolve the zone's window type: explicit per-zone override, else the live global setting."""
+        # The global value is read on every call and never cached, because Global Window Type is a user-editable option.
         if self.has_zone_override(zone_id, "window_type"):
             window_type = str(self.get_zone_value(zone_id, "window_type", DEFAULT_WINDOW_TYPE))
             if window_type not in WINDOW_U_VALUES:
@@ -255,5 +240,5 @@ class ZoneConfigManager:
 
     @property
     def zones(self) -> dict[str, dict[str, Any]]:
-        """Return a defensive copy of the per-zone config dict."""
+        """Return a shallow copy of the per-zone config dict, whose zone dicts are still shared."""
         return self._config.copy()

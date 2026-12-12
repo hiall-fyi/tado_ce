@@ -91,7 +91,6 @@ def calculate_cross_zone_efficiency_insight(
     slowest_zone = min(zone_heating_rates, key=zone_heating_rates.get)  # type: ignore[arg-type]
     slowest_rate = zone_heating_rates[slowest_zone]
 
-    # Trigger if slowest is less than half the average
     if slowest_rate >= avg_rate * 0.5:
         return None
 

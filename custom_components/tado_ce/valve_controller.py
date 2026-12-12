@@ -1,4 +1,4 @@
-"""Smart Valve Controller: per-zone proportional-offset TRV control via external sensor; writes via HomeKit (preferred) or cloud."""
+"""Per-zone proportional-offset TRV control from an external sensor, writing via HomeKit or the cloud."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ _RESUME_DOUBLINGS_TO_CAP: Final = math.ceil(
 
 
 def _same_temperature(a: float, b: float) -> bool:
-    """Whether two temperatures differ by less than 0.1 °C, rounded to 0.01 °C so float noise cannot tip a 0.1 step."""
+    # Rounded to 0.01 °C so float noise cannot tip a 0.1 °C step.
     return round(abs(a - b), 2) < 0.1
 
 
@@ -95,12 +95,7 @@ class ValveControllerRuntime:
 
 
 class SmartValveController:
-    """Per-zone proportional-offset controller for TRV valve management.
-
-    Calculates a proportional offset from the gap between the user's
-    desired room temperature and the external sensor reading, then
-    writes the adjusted target to the TRV via HomeKit or cloud API.
-    """
+    """Per-zone controller that offsets the TRV target by the gap between the desired and the external room temperature."""
 
     def __init__(
         self,
@@ -112,7 +107,6 @@ class SmartValveController:
         min_change: float = SMART_VALVE_MIN_CHANGE,
         cloud_rate_limit_seconds: float = SMART_VALVE_CLOUD_RATE_LIMIT,
     ) -> None:
-        """Initialise the controller for one zone."""
         self._hass = hass
         self._coordinator = coordinator
         self._zone_id = zone_id
@@ -126,8 +120,7 @@ class SmartValveController:
         self._action_debouncer = coordinator.action_debouncer
 
         self._runtime = ValveControllerRuntime()
-        # The no-target bail runs on every evaluation, so its warning is
-        # latched and cleared once a target is readable again.
+        # The no-target bail runs on every evaluation, so its warning is latched and cleared once a target is readable again.
         self._no_target_warned = False
         # Warned once while the zone has no data; cleared when data returns.
         self._no_zone_data_warned = False
@@ -135,10 +128,6 @@ class SmartValveController:
         self._awaiting_fetch_logged = False
         self._unreadable_overlay_logged = False
         self._app_off_logged = False
-
-    # ------------------------------------------------------------------
-    # Properties
-    # ------------------------------------------------------------------
 
     @property
     def zone_id(self) -> str:
@@ -160,10 +149,6 @@ class SmartValveController:
         """Return True while this switched-off controller still owes a hand-back."""
         return self._runtime.retiring
 
-    # ------------------------------------------------------------------
-    # Core pure functions
-    # ------------------------------------------------------------------
-
     @staticmethod
     def calculate_valve_target(
         trv_reading: float,
@@ -172,12 +157,7 @@ class SmartValveController:
         min_temp: float,
         max_temp: float,
     ) -> float:
-        """Calculate the clamped valve target from a proportional offset.
-
-        Pure function. Applies the absolute safety cap after min/max
-        clamping so user-configured maxima can't push past
-        ABSOLUTE_MAX_VALVE_TARGET.
-        """
+        """Return the TRV reading plus the desired-minus-external offset, clamped to min and max and then to ABSOLUTE_MAX_VALVE_TARGET."""
         offset = desired_target - external_temp
         raw = trv_reading + offset
         clamped = max(min_temp, min(raw, max_temp))
@@ -207,16 +187,10 @@ class SmartValveController:
 
         return None
 
-    # ------------------------------------------------------------------
-    # Manual override / schedule block detection
-    # ------------------------------------------------------------------
-
     def _note_own_change(self) -> None:
-        """Record the zone-fetch epoch in effect now, after SVC's own overlay call or adopted service write returned."""
         self._runtime.zone_fetch_at_own_change = self._coordinator.zone_fetch_epoch_for_write()
 
     def _zone_data_newer_than_own_change(self) -> bool:
-        """Whether the zone data comes from a fetch that started after SVC's own last change."""
         # No own change recorded: any real fetch in this process counts, a saved snapshot does not.
         return fresher_than(self._coordinator.last_zone_fetch_ts(), self._runtime.zone_fetch_at_own_change)
 
@@ -262,12 +236,7 @@ class SmartValveController:
     def detect_overlay_change_while_backed_off(
         self, zone_data: dict[str, Any],
     ) -> bool:
-        """Return True when the overlay was edited while backed off.
-
-        Catches the case where every schedule block is OFF (schedule
-        target stays None) and the user or an automation sets a new
-        overlay. Without this, backed-off state would be permanent.
-        """
+        """Return True when the overlay was set, edited or cleared while backed off."""
         overlay = zone_data.get("overlay")
 
         if overlay is None:
@@ -284,17 +253,6 @@ class SmartValveController:
         return not _same_temperature(overlay_temp, saved)
 
     def _enter_idle(self) -> None:
-        """Enter IDLE and clear the desired target: the universal "stop managing" invariant.
-
-        IDLE means SVC is not actively driving the valve, so it holds no desired
-        target. These two always move together: every terminating transition into
-        IDLE clears desired_target so a later evaluation re-captures a fresh one
-        instead of compensating toward a value the controller no longer owns.
-        The only IDLE entry that does NOT use this helper is the trusted-write
-        re-arm (on_trusted_target_write), which enters IDLE *with* a freshly-set
-        desired_target it must keep. That distinction is deliberate, not an
-        oversight.
-        """
         self._runtime.state = ControllerState.IDLE
         self._runtime.desired_target = None
 
@@ -306,17 +264,14 @@ class SmartValveController:
 
         self._runtime.desired_target = target
         self._runtime.last_valve_target = target
-        self._runtime.last_schedule_target = target  # anchor schedule detector so
-        # the ACTIVE-path detect_schedule_block_change doesn't confuse the trusted
-        # target with a schedule change: only a genuine schedule advance past this
-        # value will re-arm the detector.
-        self._runtime.last_evaluation_ts = time.monotonic()  # arm grace window
+        # Anchoring the schedule target keeps detect_schedule_block_change from reading the trusted target as a schedule change.
+        self._runtime.last_schedule_target = target
+        self._runtime.last_evaluation_ts = time.monotonic()
         self._runtime.unconfirmed_write_target = None
         self._note_own_change()
 
-        if state == ControllerState.BACKED_OFF:  # force_override is True here
-            # Re-arming IDLE entry: enter IDLE but KEEP the desired_target just
-            # set above, so deliberately NOT _enter_idle (which would clear it).
+        if state == ControllerState.BACKED_OFF:
+            # IDLE is entered directly and not through _enter_idle, which would clear the desired_target just set.
             self._runtime.state = ControllerState.IDLE
             self._runtime.backed_off_overlay_target = None
 
@@ -324,8 +279,7 @@ class SmartValveController:
         if self._runtime.state == ControllerState.IDLE:
             self._runtime.overlay_set_by_controller = False
 
-        # Re-enter evaluation through the shared debounce key so a poll landing
-        # at the same moment coalesces instead of double-evaluating.
+        # The shared debounce key makes a poll landing at the same moment coalesce instead of evaluating twice.
         self._hass.async_create_task(
             self._action_debouncer.debounce(
                 f"svc_{self._zone_id}",
@@ -334,22 +288,13 @@ class SmartValveController:
             ),
         )
 
-    # ------------------------------------------------------------------
-    # Write operations
-    # ------------------------------------------------------------------
-
     def _stamp_local_write(self) -> None:
-        """Open the write-protection window so the bridge cannot echo the valve target back.
-
-        Only the display merge reads the window; this controller reads the
-        cloud overlay, so stamping cannot starve its own next evaluation.
-        """
+        # Only the display merge reads the window; this controller reads the cloud overlay, so stamping cannot starve its own next evaluation.
         reconciler = self._coordinator.state_reconciler
         if reconciler is not None:
             reconciler.record_local_write(self._zone_id)
 
     def _record_own_write(self, valve_target: float) -> None:
-        """Record an accepted write: ownership, target, failure count, grace window, write-protection stamp and fetch epoch."""
         self._stamp_local_write()
         self._runtime.last_valve_target = valve_target
         self._runtime.overlay_set_by_controller = True
@@ -359,13 +304,11 @@ class SmartValveController:
         self._note_own_change()
 
     def _mark_possible_ownership(self, valve_target: float) -> None:
-        """Treat a sent write whose outcome is unknown as ours until a later accepted or adopted write replaces it."""
         self._runtime.overlay_set_by_controller = True
         self._runtime.unconfirmed_write_target = valve_target
         self._note_own_change()
 
     async def _async_write_valve_target(self, valve_target: float) -> bool:
-        """Write the valve target via HomeKit, falling back to cloud on failure."""
         # The valve ignores the overlay mode and write route; only the accessory and circuit decide.
         if self._homekit_provider is not None and can_write_target(
             self._hass, self._coordinator, self._zone_id, honour_route=False,
@@ -390,7 +333,6 @@ class SmartValveController:
         return await self._async_write_cloud(valve_target)
 
     async def _async_write_cloud(self, valve_target: float) -> bool:
-        """Write the valve target via cloud API, rate-limited per zone."""
         now = time.monotonic()
         last_cloud = self._runtime.last_cloud_write_ts
 
@@ -465,7 +407,6 @@ class SmartValveController:
             return False
 
     def _is_hand_back_held(self) -> bool:
-        """Whether the quota is at the last few calls, where a hand-back waits for the reset."""
         held: bool = self._coordinator.is_quota_spend_held(essential=True)
         if held:
             _LOGGER.debug(
@@ -476,7 +417,6 @@ class SmartValveController:
         return held
 
     async def _async_resume_schedule(self) -> bool:
-        """Delete the zone overlay so Tado's schedule resumes (cloud only)."""
         self._action_debouncer.cancel(f"svc_{self._zone_id}")
         # No write of ours is known or suspected to be on the zone, so a delete could only remove someone else's overlay.
         if not self._runtime.overlay_set_by_controller:
@@ -491,7 +431,7 @@ class SmartValveController:
         self._runtime.last_resume_attempt_ts = time.monotonic()
         try:
             try:
-                success = await self._api_client.delete_zone_overlay(self._zone_id)
+                success = await self._api_client.delete_zone_overlay(self._zone_id, raise_network_errors=True)
             finally:
                 # Recorded after the call returns, whatever its outcome, so a sync that started mid-call is not read as newer.
                 self._note_own_change()
@@ -525,14 +465,13 @@ class SmartValveController:
         except (TimeoutError, aiohttp.ClientError) as e:
             self._runtime.resume_failures += 1
             _LOGGER.warning(
-                "Smart Valve: zone %s clearing overlay raised an exception, "
+                "Smart Valve: zone %s clearing overlay got no answer from Tado, "
                 "will retry on a later cycle: %s",
                 self._zone_id, mask_api_url(str(e) or type(e).__name__),
             )
             return False
 
     async def _async_hand_back_pending_overlay(self) -> None:
-        """Hand back a leftover SVC overlay once, unless newer zone data shows it gone or taken over."""
         zone_data = self._get_zone_data()
         if zone_data is None:
             return
@@ -547,7 +486,6 @@ class SmartValveController:
     async def _async_retry_pending_resume(
         self, zone_data: dict[str, Any], current_state: ControllerState,
     ) -> bool:
-        """Retry an earlier failed hand-back while IDLE; True when a delete was sent."""
         if current_state != ControllerState.IDLE or not self._runtime.overlay_set_by_controller:
             return False
         if not self._zone_data_newer_than_own_change():
@@ -567,10 +505,6 @@ class SmartValveController:
             return False
         await self._async_resume_schedule()
         return True
-
-    # ------------------------------------------------------------------
-    # Main evaluation cycle
-    # ------------------------------------------------------------------
 
     async def async_evaluate(self) -> None:
         """Run one evaluation: read inputs, decide state, write if needed."""
@@ -755,8 +689,7 @@ class SmartValveController:
         self._no_target_warned = False
 
         new_state = self.should_transition(external_temp, desired_target)
-        # should_transition only ever returns IDLE→ACTIVE or ACTIVE→IDLE; both
-        # are handled explicitly below, so there is no other transition to cover.
+        # should_transition only returns IDLE to ACTIVE or ACTIVE to IDLE, and both are handled below.
         if new_state == ControllerState.ACTIVE and current_state == ControllerState.IDLE:
             self._runtime.desired_target = desired_target
             self._runtime.state = new_state
@@ -772,9 +705,7 @@ class SmartValveController:
 
         if self._runtime.state == ControllerState.ACTIVE:
             if trv_reading is None:
-                # Without a TRV reading we cannot calculate a precise
-                # offset, so we open the valve fully as a safe fallback
-                # until the next poll brings a reading back.
+                # With no TRV reading the offset cannot be calculated, so the valve opens fully until a reading returns.
                 _LOGGER.warning(
                     "Smart Valve: zone %s TRV temperature unreadable, "
                     "opening valve fully (target %.1f°C) until the sensor returns",
@@ -796,7 +727,6 @@ class SmartValveController:
                 await self._async_debounced_write(valve_target)
 
     async def _async_debounced_write(self, valve_target: float) -> None:
-        """Write the valve target through the action debouncer."""
         async def _do_write() -> None:
             await self._async_write_valve_target(valve_target)
             await self.async_persist_state()
@@ -807,12 +737,7 @@ class SmartValveController:
             window=SMART_VALVE_DEBOUNCE_WINDOW,
         )
 
-    # ------------------------------------------------------------------
-    # Input readers
-    # ------------------------------------------------------------------
-
     def _get_zone_data(self) -> dict[str, Any] | None:
-        """Zone data a decision may use: None until a real zone fetch, then merged with the freshest HomeKit reading."""
         from .helpers import get_zone_state_for_control, merge_homekit_into_zone_data
 
         # The HomeKit merge lets _read_trv_temperature() see real-time pushes instead of the last cloud poll.
@@ -825,7 +750,6 @@ class SmartValveController:
 
     @staticmethod
     def _read_trv_temperature(zone_data: dict[str, Any]) -> float | None:
-        """Return the TRV's built-in sensor reading, or None if unreadable."""
         try:
             return float(
                 zone_data["sensorDataPoints"]["insideTemperature"]["celsius"],
@@ -834,11 +758,9 @@ class SmartValveController:
             return None
 
     def _is_turned_off_in_app(self, zone_data: dict[str, Any]) -> bool:
-        """Whether the cloud overlay or a newer HomeKit reading says the zone was switched off in the app."""
         return is_off_in_app(self._coordinator, self._zone_id, zone_data)
 
     def _hold_while_turned_off(self, zone_data: dict[str, Any]) -> bool:
-        """Leave a zone turned off in the Tado app alone: drop any queued write and stop driving the valve."""
         if not self._is_turned_off_in_app(zone_data):
             self._app_off_logged = False
             return False
@@ -854,7 +776,6 @@ class SmartValveController:
         return True
 
     def _overlay_temp(self, overlay: Any) -> float | None:
-        """Return the overlay's celsius target, or None if absent, malformed or not a finite number."""
         if overlay is None:
             return None
         try:
@@ -873,18 +794,15 @@ class SmartValveController:
         return None
 
     def _our_targets(self) -> list[float]:
-        """Every target SVC sent or tried to send that may still be on the zone."""
         known = (self._runtime.last_valve_target, self._runtime.unconfirmed_write_target)
         return [t for t in known if t is not None]
 
     def _is_own_leftover_overlay(self, overlay_temp: float) -> bool:
-        """Whether this overlay is at a temperature SVC sent or tried to send and has not yet handed back."""
         if not self._runtime.overlay_set_by_controller:
             return False
         return any(_same_temperature(overlay_temp, t) for t in self._our_targets())
 
     def _read_desired_target(self, zone_data: dict[str, Any]) -> float | None:
-        """Return the desired target: active overlay first, then schedule."""
         from .schedule_helpers import get_current_schedule_target
 
         overlay_temp = self._overlay_temp(zone_data.get("overlay"))
@@ -899,18 +817,11 @@ class SmartValveController:
             self._zone_id, data_loader=self._coordinator.data_loader,
         )
 
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
-
     async def async_activate(self) -> None:
         """Load persisted state, subscribe to sensors, and evaluate if active."""
         await self.async_load_state()
 
-        # Restored as ACTIVE without a desired_target means the persisted
-        # state predates the desired_target field. Reset to IDLE so the
-        # next evaluation captures a fresh desired_target instead of
-        # reading our own inflated overlay back as the user's intent.
+        # An ACTIVE state with no desired_target would read our own raised overlay back as the user's intent, so it resets to IDLE.
         if self._runtime.state == ControllerState.ACTIVE and self._runtime.desired_target is None:
             _LOGGER.debug(
                 "Smart Valve: zone %s restored ACTIVE without desired_target, "
@@ -919,7 +830,6 @@ class SmartValveController:
             )
             self._enter_idle()
 
-        # Clean up an overlay left behind by a previous crash or HA restart.
         if self._runtime.overlay_set_by_controller and self._runtime.state == ControllerState.IDLE:
             _LOGGER.debug(
                 "Smart Valve: zone %s clearing stale overlay left over "
@@ -948,7 +858,7 @@ class SmartValveController:
         )
 
     def _stop(self) -> None:
-        """Stop reacting: flag first so a late sensor event short-circuits, cancel before unsub so a pending debounce also sees it."""
+        # The flag is set first so a late sensor event short-circuits, and the cancel precedes the unsubscribe so a pending debounce also sees it.
         self._runtime.deactivated = True
         self._action_debouncer.cancel(f"svc_{self._zone_id}")
 
@@ -957,7 +867,6 @@ class SmartValveController:
         self._runtime.unsub_external_sensors.clear()
 
     def _is_hand_back_owed(self) -> bool:
-        """Whether SVC's own override may still be on the zone and the user has not taken the zone over."""
         return self._runtime.overlay_set_by_controller and self._runtime.state != ControllerState.BACKED_OFF
 
     async def async_deactivate(self) -> bool:
@@ -987,7 +896,6 @@ class SmartValveController:
         return owed
 
     async def _async_retry_retiring(self) -> None:
-        """Retry the owed hand-back on a switched-off zone and finish once it is settled."""
         zone_data = self._get_zone_data()
         if zone_data is None:
             return
@@ -1033,7 +941,7 @@ class SmartValveController:
         )
 
     def discard(self) -> None:
-        """Stop without handing back or saving, for a controller that failed to start, lost its zone id, or was replaced by a new one."""
+        """Stop without handing back or saving anything."""
         self._stop()
         self._runtime.discarded = True
         self._runtime.retiring = False
@@ -1043,13 +951,6 @@ class SmartValveController:
         )
 
     async def _async_check_device_offset(self) -> None:
-        """Warn the user when a non-zero device offset would double-compensate.
-
-        Tado returns offset-adjusted temperatures in
-        sensorDataPoints.insideTemperature. Smart Valve Control reads
-        that adjusted value and applies its own compensation on top, so
-        any non-zero device offset produces overshoot.
-        """
         from .helpers import get_zone_state
 
         try:
@@ -1082,7 +983,6 @@ class SmartValveController:
             )
 
     def _on_external_sensor_change(self, _event: Any) -> None:
-        """Debounce an external sensor change into a fresh evaluation."""
         if self._runtime.deactivated:
             return
         self._hass.async_create_task(
@@ -1110,16 +1010,8 @@ class SmartValveController:
             attrs["desired_target"] = self._runtime.desired_target
         return attrs
 
-    # ------------------------------------------------------------------
-    # Persistence
-    # ------------------------------------------------------------------
-
     async def async_persist_state(self) -> None:
-        """Persist controller state via ZoneConfigManager.
-
-        last_evaluation_ts is deliberately omitted: it's a monotonic
-        clock value, meaningless across process restarts.
-        """
+        """Persist controller state via ZoneConfigManager."""
         if self._runtime.discarded:
             return
         state_dict = {
@@ -1154,8 +1046,7 @@ class SmartValveController:
             return
 
         def _optional_float(key: str) -> float | None:
-            # Raises on malformed scalars (e.g. strings) so the
-            # except-fallback below fires instead of leaking a bad value.
+            # A malformed scalar raises here so the fallback below fires instead of leaking a bad value.
             value = raw.get(key)
             return float(value) if value is not None else None
 
@@ -1163,9 +1054,7 @@ class SmartValveController:
             state_str = raw.get("state", "idle")
             self._runtime.state = ControllerState(state_str)
             self._runtime.last_valve_target = _optional_float("last_valve_target")
-            # Don't restore last_evaluation_ts: monotonic resets on
-            # boot, so a persisted value would suppress a legitimate
-            # post-restart manual-override detection.
+            # last_evaluation_ts is not restored because the monotonic clock resets on boot and a saved value would suppress manual-override detection after a restart.
             self._runtime.last_evaluation_ts = None
             self._runtime.last_schedule_target = _optional_float("last_schedule_target")
             self._runtime.overlay_set_by_controller = bool(

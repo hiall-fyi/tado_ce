@@ -55,12 +55,10 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Duration thresholds for overdue messaging
-_OVERDUE_DAYS = 14  # After 2 weeks, consider the issue overdue
+_OVERDUE_DAYS = 14
 
 
 def _enhance_battery_duration(action: str, days: int, day_label: str) -> str:
-    """Enhance battery recommendation with duration urgency."""
     if days >= _OVERDUE_DAYS:
         if "within 1-2 weeks" in action:
             return action.replace(
@@ -90,7 +88,6 @@ _DURATION_URGENT_TEMPLATES: dict[str, tuple[int, str]] = {
 def _enhance_generic_duration(
     action: str, insight_type: str, days: int, day_label: str,
 ) -> str:
-    """Enhance recommendation with duration for non-battery insight types."""
     if insight_type == "frost_risk":
         return f"{action} \u2014 risk ongoing for {day_label}, increase minimum temperature"
 
@@ -100,7 +97,6 @@ def _enhance_generic_duration(
         if days >= threshold:
             return f"{action} \u2014 {urgent_msg.format(day_label=day_label)}"
 
-    # Default: simple duration suffix (comfort, connection < 3d, etc.)
     label = f"offline for {day_label}" if insight_type == "connection" else f"ongoing for {day_label}"
     return f"{action} ({label})"
 
@@ -110,7 +106,6 @@ def _enhance_recommendation_with_duration(
     insight_type: str,
     days: int,
 ) -> str:
-    """Rewrite a recommendation to reflect urgency based on persistence duration."""
     day_label = "1 day" if days == 1 else f"{days} days"
 
     parts = recommendation.split(": ", 1)
@@ -124,7 +119,7 @@ def _enhance_recommendation_with_duration(
 
 
 class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpdateCoordinator"], SensorEntity):
-    """Hub-level sensor aggregating actionable insights from all zones (state = active insight count)."""
+    """Hub sensor that aggregates the actionable insights of all zones."""
 
     _attr_has_entity_name = True
 
@@ -139,14 +134,10 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
         self._attr_native_value = 0
         self._aggregated: dict[str, Any] = {}
         self._health_score: int = 100
-        # Weekly digest cache: recompute only when date changes
         self._weekly_digest: str = ""
         self._weekly_digest_date: str = ""
-        # Escalated priority map for persistent_insights rendering
         self._escalated_priority_map: dict[tuple[str, str | None], int] = {}
-        # Cache of extra_state_attributes computed in update(), so the
-        # @property is a cheap dict return instead of running heavy formatting
-        # on every HA state read / template eval / frontend refresh.
+        # Built in update() so the extra_state_attributes property is a cheap read on every state read.
         self._cached_attrs: dict[str, Any] = {}
 
     @property
@@ -178,7 +169,6 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
         zone_insights: dict[str, list[Insight]],
         history: InsightHistoryTracker,
     ) -> dict[str, list[Insight]]:
-        """Append duration text for persistent insights (≥ 24h)."""
         for zone_key in zone_insights:
             for i, insight in enumerate(zone_insights[zone_key]):
                 dur = history.get_duration(insight.insight_type, insight.zone_name)
@@ -197,13 +187,11 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
 
     @callback
     def update(self) -> None:
-        """Update home insights by reading pre-computed zone insights from coordinator."""
+        """Aggregate the zone insights the coordinator computed this poll."""
         try:
             ctx = InsightContext.from_coordinator(self.coordinator)
 
-            # Zone insights are pre-computed once per poll by the coordinator
-            # (collector mutable state lives there too). dict(...) is a defensive
-            # copy because we add _hub / _cross_zone and rebuild entries below.
+            # The coordinator computes zone insights once per poll; dict(...) is a copy because _hub and _cross_zone are added below.
             zone_insights = dict(self.coordinator.data.get("zone_insights") or {})
 
             cross_zone = get_cross_zone_insights(self.hass, self.coordinator, zone_insights, ctx)
@@ -218,8 +206,7 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
             for insights_list in zone_insights.values():
                 all_insights.extend(insights_list)
 
-            # insight_history.update() runs in the coordinator so duration
-            # tracking advances even if this sensor is disabled.
+            # insight_history.update() runs in the coordinator, so duration tracking advances even when this sensor is disabled.
             now = dt_util.utcnow()
 
             history = self.coordinator.insight_history
@@ -232,7 +219,6 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
                 existing = self._escalated_priority_map.get(key, 0)
                 self._escalated_priority_map[key] = max(existing, insight.priority.value)
 
-            # Rebuild zone_insights with escalated insights
             idx = 0
             for zone_key in zone_insights:
                 count = len(zone_insights[zone_key])
@@ -254,7 +240,6 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
                 i.recommendation for i in cross_zone if i.recommendation
             ]
 
-            # Build attributes once per update, cache for cheap property reads
             raw_persistent = self.coordinator.insight_history.get_persistent_insights()
             attrs: dict[str, Any] = {
                 "summary": self._aggregated.get("summary", ""),
@@ -277,6 +262,7 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
             self._attr_native_value = len(self._aggregated.get("actions_needed", []))
             self._data_present = True
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Insight Sensor: home insights update failed (%s), "
                 "marking unavailable until the next poll",
@@ -286,7 +272,7 @@ class TadoHomeInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
 
 
 class TadoZoneInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpdateCoordinator"], SensorEntity):
-    """Per-zone sensor showing actionable insights for a single zone (state = active insight count)."""
+    """Zone sensor that shows the actionable insights of one zone."""
 
     _attr_has_entity_name = True
 
@@ -333,7 +319,7 @@ class TadoZoneInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
 
     @callback
     def update(self) -> None:
-        """Read pre-computed insights for this zone from the coordinator cache."""
+        """Read this zone's insights from the coordinator cache."""
         try:
             coord_data = self.coordinator.data or {}
             zone_data = get_zone_state(coord_data, self._zone_id)
@@ -341,13 +327,10 @@ class TadoZoneInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
                 self._data_present = False
                 return
 
-            # Read pre-computed insights from coordinator cache instead of
-            # re-running the collector here. list(...) is a defensive copy so
-            # the duration enhancement below doesn't mutate the cached list.
+            # list(...) is a copy so the duration rewrite below does not change the cached list.
             zone_insights_map = coord_data.get("zone_insights") or {}
             self._insights = list(zone_insights_map.get(self._zone_name, []))
 
-            # Apply duration enhancement using insight history
             history = self.coordinator.insight_history
             for i, insight in enumerate(self._insights):
                 dur = history.get_duration(insight.insight_type, insight.zone_name)
@@ -366,6 +349,7 @@ class TadoZoneInsightsSensor(PerEntityAvailabilityMixin, CoordinatorEntity["Tado
             self._attr_native_value = len(self._insights)
             self._data_present = True
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Insight Sensor: zone %s insights update failed (%s) "
                 ", marking unavailable until the next poll",

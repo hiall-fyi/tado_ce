@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from enum import StrEnum
-import logging
 from typing import TYPE_CHECKING, Any
 
 from .const import (
@@ -20,8 +19,6 @@ from .const import (
 
 if TYPE_CHECKING:
     from .config_manager import ConfigurationManager
-
-_LOGGER = logging.getLogger(__name__)
 
 ZONE_SKIP_SLACK_SECONDS = 1.0
 
@@ -242,6 +239,9 @@ class PlanInputs:
     zones_info: tuple[ZoneFact, ...] | None = None
     cached_capability_ids: frozenset[str] = frozenset()
     cached_early_start_ids: frozenset[str] = frozenset()
+    cached_offset_zone_ids: frozenset[str] = frozenset()
+    last_offsets_full_read: datetime | None = None
+    local_tz: tzinfo | None = None
     unlisted_zone_count: int = 0
     svc_zone_ids: frozenset[str] = frozenset()
     gaps: Mapping[str, GapRecord] = field(default_factory=dict)
@@ -252,61 +252,17 @@ class PlanInputs:
     health_ok: bool = True
 
 
-def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
-def _is_stamp(value: object) -> bool:
-    return value is None or (isinstance(value, datetime) and value.tzinfo is not None)
-
-
-def _is_gap(kind: object, gap: object) -> bool:
-    if not (isinstance(kind, str) and isinstance(gap, GapRecord) and _is_number(gap.fails)):
-        return False
-    return isinstance(gap.next_retry_at, datetime) and gap.next_retry_at.tzinfo is not None
-
-
-def _inputs_are_sound(i: PlanInputs) -> bool:
-    """True when every value the builder compares or iterates has the expected type."""
-    if not (isinstance(i.now, datetime) and i.now.tzinfo is not None and isinstance(i.config, PlanConfig)):
-        return False
-    stamps = (i.last_zone_fetch, i.last_full_sync, i.last_weather, i.last_home_state, i.last_mobile, i.last_offset_resync)
-    if not all(_is_stamp(s) for s in stamps):
-        return False
-    pending = i.first_load_pending
-    if not (isinstance(pending, int) and not isinstance(pending, bool) and pending >= 0):
-        return False
-    if not (isinstance(i.caps_changed, frozenset) and all(isinstance(z, str) for z in i.caps_changed)):
-        return False
-    cfg = i.config
-    numbers = (
-        i.dial_minutes, i.full_sync_period_s, i.poll_interval_s,
-        cfg.weather_floor_min, cfg.presence_floor_min, cfg.mobile_floor_min,
-    )
-    if not all(_is_number(n) for n in numbers):
-        return False
-    if not (isinstance(i.partial, tuple) and all(isinstance(p, str) for p in i.partial)):
-        return False
-    if not (isinstance(i.gaps, Mapping) and all(_is_gap(k, g) for k, g in i.gaps.items())):
-        return False
-    zones = i.zones_info
-    return zones is None or (isinstance(zones, tuple) and all(isinstance(z, ZoneFact) for z in zones))
-
-
 def _floor_minutes(i: PlanInputs, base_min: int) -> int:
-    """A per-type floor in minutes, which HomeKit widens to the dial."""
     return max(base_min, i.dial_minutes) if i.homekit_connected else base_min
 
 
 def _floor_due(i: PlanInputs, last: datetime | None, base_min: int) -> bool:
-    """True when a slow-data fetch is past its floor (strict, no slack)."""
     if last is None:
         return True
     return is_due(i.now, last + timedelta(minutes=_floor_minutes(i, base_min)))
 
 
 def _zone_states_item(i: PlanInputs) -> tuple[FetchItem | None, tuple[str, str] | None]:
-    """The zone-states item, or the reason it is skipped under HomeKit."""
     if i.force_zone_fetch:
         return FetchItem(KIND_ZONE_STATES, 1, GATE_MUST, "force_zone"), None
     last = i.last_zone_fetch
@@ -319,7 +275,6 @@ def _zone_states_item(i: PlanInputs) -> tuple[FetchItem | None, tuple[str, str] 
 def _quick_extra(
     i: PlanInputs, kind: str, forced_name: str, enabled: bool, last: datetime | None, floor_min: int,
 ) -> tuple[FetchItem | None, tuple[str, str] | None]:
-    """One quick-pass extra: absent when disabled, skipped inside its floor unless forced."""
     if not enabled:
         return None, (kind, "disabled")
     forced = forced_name in i.forced_types
@@ -333,7 +288,6 @@ def _quick_extra(
 
 
 def _full_sync_reason(i: PlanInputs) -> str | None:
-    """Why a full sync is due now, or None when it is not."""
     if i.last_full_sync is None:
         return "first_poll"
     if i.request_full_sync:
@@ -358,7 +312,7 @@ def full_group_items(
     cfg = inputs.config
     if zones is None:
         # Sub-items are listed at 0 calls and priced at run time, so the cost stays a lower bound.
-        if cfg.offsets:
+        if cfg.offsets and _offsets_full_due(inputs):
             items.append(grouped(KIND_OFFSETS_FULL, 0))
         items.append(grouped(KIND_CAPABILITIES, 0))
         items.append(grouped(KIND_EARLY_START, 0))
@@ -368,7 +322,7 @@ def full_group_items(
             items.append(grouped(KIND_SVC_SCHEDULES, 0, GATE_LIVE_SVC, inputs.svc_zone_ids))
         return tuple(items), True
     # Counts come from the stored list and may be 0: the item says "run this step" against the list the sync fetches.
-    if cfg.offsets:
+    if cfg.offsets and _offsets_full_due(inputs):
         items.append(grouped(KIND_OFFSETS_FULL, sum(1 for z in zones if z.type == "HEATING" and z.has_offset_serial)))
     uncached = sum(1 for z in zones if z.type in CAPABILITY_ZONE_TYPES and z.id not in inputs.cached_capability_ids)
     items.append(grouped(KIND_CAPABILITIES, uncached + NEW_ZONE_FULL_SYNC_CALLS * inputs.unlisted_zone_count))
@@ -405,7 +359,7 @@ def steady_state_cost(
     unlisted_zone_count: int = 0,
 ) -> SteadyStateCost:
     """The floor-free per-poll and per-full-sync cost; the full-sync part is priced by the group builder the plan uses."""
-    # WHY: HomeKit polls inside the dial skip the zone fetch; pricing it on every poll cut a tight-quota HomeKit home from 94 to 82 of 100 calls in the replay rig with no safety gain.
+    # HomeKit polls inside the dial skip the zone fetch, so it is not priced on every poll.
     zone_fetch = 0 if homekit_connected and not user_has_custom_interval else 1
     frequent_mobile = config.mobile and config.mobile_frequent
     per_poll = zone_fetch + config.weather + config.home_state + frequent_mobile
@@ -417,13 +371,27 @@ def steady_state_cost(
         now=_PRICING_EPOCH, config=config, zones_info=zones,
         cached_capability_ids=cached_capability_ids, cached_early_start_ids=cached_early_start_ids,
         unlisted_zone_count=unlisted_zone_count,
+        last_offsets_full_read=_PRICING_EPOCH,
+        cached_offset_zone_ids=frozenset(z.id for z in zones if z.type == "HEATING" and z.has_offset_serial),
     )
     group, _ = full_group_items(priced, mobile_in_full=mobile_in_full, reason="steady")
     return SteadyStateCost(per_poll, sum(i.calls for i in group))
 
 
+def _offsets_full_due(i: PlanInputs) -> bool:
+    last = i.last_offsets_full_read
+    if last is None:
+        return True
+    tz = i.local_tz or i.now.tzinfo
+    if last.astimezone(tz).date() != i.now.astimezone(tz).date():
+        return True
+    zones = i.zones_info
+    if zones is None:
+        return False
+    return any(z.type == "HEATING" and z.has_offset_serial and z.id not in i.cached_offset_zone_ids for z in zones)
+
+
 def _drift_due(i: PlanInputs) -> bool:
-    """True when the offset drift refresh is past its floor, which HomeKit widens to the dial (strict, no slack)."""
     last = i.last_offset_resync
     if last is None:
         return True
@@ -454,8 +422,6 @@ def post_items(inputs: PlanInputs, *, offsets_in_sync: bool) -> tuple[FetchItem,
 
 def build_post_plan(inputs: PlanInputs, sync_plan: FetchPlan) -> FetchPlan:
     """The post-sync spends, priced with the HomeKit read the sync plan already took."""
-    if not _inputs_are_sound(inputs):
-        return FetchPlan(homekit_connected=sync_plan.homekit_connected)
     pinned = replace(inputs, homekit_connected=sync_plan.homekit_connected)
     held = bool(inputs.caps_changed) and gap_blocks(inputs.gaps.get(KIND_CAPABILITIES_FORCED), inputs.now)
     return FetchPlan(
@@ -521,13 +487,7 @@ def probe_plan(plan: FetchPlan) -> FetchPlan:
 
 
 def build_plan(inputs: PlanInputs) -> FetchPlan:
-    """The fetches one poll will spend calls on; malformed inputs give the zone-states-only plan."""
-    if not _inputs_are_sound(inputs):
-        _LOGGER.debug("FetchPlan: bad input, conservative plan")
-        return FetchPlan(
-            items=(FetchItem(KIND_ZONE_STATES, 1, GATE_MUST, "conservative"),),
-            force_zone=inputs.force_zone_fetch, forced_types=inputs.forced_types,
-        )
+    """The fetches one poll will spend calls on."""
     plan = _build(inputs)
     return plan if inputs.health_ok else probe_plan(plan)
 
@@ -589,7 +549,7 @@ def gate_post_plan(
     """Re-gate the post-sync items against the snapshot as the sync left it."""
     shape = snapshot_shape(snapshot)
     plan = post_plan
-    # WHY: the soft-low gate reads only remaining and limit, so it holds even when the reset time is unknown.
+    # The drift gate reads only remaining and the soft-low level, so it applies even when the reset time is unknown.
     if not drift_allowed:
         plan = plan.without((KIND_OFFSETS_DRIFT,), reason=SHED_DRIFT_GATE)
     if shape is not None:
@@ -625,6 +585,7 @@ class StampUpdates:
     mobile: datetime | None = None
     full_sync: datetime | None = None
     offset_resync: datetime | None = None
+    offsets_full_read: datetime | None = None
     clear_request_full_sync: bool = False
     satisfied_forced: frozenset[str] = frozenset()
     partial: tuple[str, ...] = ()
@@ -641,15 +602,12 @@ _QUICK_STAMPS = {
 
 
 def _returned(results: Mapping[str, ItemResult], kind: str) -> bool:
-    """True when the item has a result that says it returned data; a missing result is a failure."""
     result = results.get(kind)
     return isinstance(result, ItemResult) and result.returned is True
 
 
 def apply_results(plan: FetchPlan, results: Mapping[str, ItemResult], inputs: PlanInputs) -> StampUpdates:
-    """Decide stamps and retry gaps from what each planned fetch returned; bad input stamps nothing."""
-    if not (isinstance(plan, FetchPlan) and isinstance(results, Mapping) and _inputs_are_sound(inputs)):
-        return StampUpdates()
+    """Decide stamps and retry gaps from what each planned fetch returned."""
     now = inputs.now
     stamps: dict[str, Any] = {}
     satisfied: set[str] = set()
@@ -689,6 +647,7 @@ def apply_results(plan: FetchPlan, results: Mapping[str, ItemResult], inputs: Pl
                 gap_ok.add(GAP_FULL_SYNC)
                 if any(i.kind == KIND_OFFSETS_FULL for i in group) and _returned(results, KIND_OFFSETS_FULL):
                     full["offset_resync"] = now
+                    full["offsets_full_read"] = now
             else:
                 gap_fail[GAP_FULL_SYNC] = cap(GAP_FULL_SYNC)
     return StampUpdates(

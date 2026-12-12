@@ -44,12 +44,10 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# PUTs a refused resend may try in all, and how long a held one waits for the poll that follows the cloud's return.
 DROPPED_BY_NEWER_CHANGE = "another change reached the zone after it"
 MAX_RESEND_ATTEMPTS = 3
 _RESEND_PUBLISH_WAIT_SECONDS = 120
 
-# A change held over HomeKit is dropped after a day, tried at most three times, and re-judged no sooner than ten minutes after a failed try.
 OWED_MAX_AGE = timedelta(hours=24)
 MAX_OWED_ATTEMPTS = 3
 _OWED_RETRY_SECONDS = 600
@@ -144,8 +142,6 @@ class RestorePlan:
 
 @dataclass
 class _PutRecord:
-    """The HomeKit put a poll may judge later, with the payload or target a failed put resends."""
-
     entity_id: str
     at: datetime | None = None
     stamp: datetime | None = None
@@ -211,8 +207,6 @@ class HeldVerdict:
 
 @dataclass(frozen=True, slots=True)
 class _CloudView:
-    """What Tado's latest zone fetch says about a zone."""
-
     power: str
     celsius: float | None
     overlay: bool
@@ -221,8 +215,6 @@ class _CloudView:
 
 @dataclass
 class _HeldResend:
-    """A refused resend kept for a cloud recovery or one quota reset."""
-
     send: Callable[[], Coroutine[Any, Any, None]]
     entry: ResendEntry
     cancel_timer: CALLBACK_TYPE | None = None
@@ -261,7 +253,7 @@ class _ZoneRecord:
     waiters: set[asyncio.Task[Any]] = field(default_factory=set)
     # The task inside the slot now, so its own later legs enter without waiting.
     owner: asyncio.Task[Any] | None = None
-    # The change sent over HomeKit while the cloud was down, kept past the entity's hold; memory only.
+    # The change sent over HomeKit while the cloud was down, kept past the entity's hold and saved to the store.
     owed: WriteIntent | None = None
     # PUTs tried for the owed change, publish waits that ended with no newer zone fetch, and the earliest time it is judged again.
     owed_attempts: int = 0
@@ -278,7 +270,7 @@ class ZoneWriteLedger:
         # Held, not the reconciler: the reconciler is assigned after the coordinator is built.
         self._coordinator = coordinator
         self._records: dict[str, _ZoneRecord] = {}
-        # Zones whose recorder failed part-way; the next arm starts them from an empty record.
+        # Zones whose recorder failed part-way; the next arm drops the put held for them.
         self._stale: set[str] = set()
         self._fault_open = False
         self._sweep_fault_open = False
@@ -319,7 +311,6 @@ class ZoneWriteLedger:
     ) -> WriteIntent:
         """Record a new write as the zone's one live intent, replacing any older one."""
         record = self._records.setdefault(zone_id, _ZoneRecord())
-        # A new write to the zone ends the debt of an older held one, successful or not.
         self.supersede(zone_id)
         if zone_id in self._stale:
             # A recorder failed part-way, so the put held here may be one the entity already dropped.
@@ -489,7 +480,7 @@ class ZoneWriteLedger:
         return record.put.at if record is not None and record.put is not None else None
 
     def verification_due(self, intent: WriteIntent | None) -> bool:
-        """Whether the put's kind keeps its verification fetch; a missing intent or kind verifies, as today."""
+        """Whether the put's kind keeps its verification fetch; a missing intent or kind verifies."""
         kind = intent.kind if intent is not None else None
         return True if kind is None else VERIFY_FETCH_BY_KIND.get(kind.value, True)
 
@@ -644,7 +635,6 @@ class ZoneWriteLedger:
             return True
         lag = get_homekit_cloud_lag_seconds(coordinator.hass, coordinator.config_entry.entry_id)
         if fetch_covers_write(fetched, record.own_off, lag):
-            # Stale mark: a fetch that started at least the cloud lag after the write has shown the zone's power
             record.own_off = None
             return False
         return True
@@ -744,7 +734,6 @@ class ZoneWriteLedger:
 
     @staticmethod
     def _cancel_waiters(record: _ZoneRecord) -> None:
-        """Cancel the writes still waiting for the zone's send slot."""
         for task in tuple(record.waiters):
             task.cancel()
 
@@ -782,16 +771,14 @@ class ZoneWriteLedger:
         return cancelled
 
     def _debouncer_pending(self) -> Any:
-        """The zones the timer still holds a write for; empty when the coordinator has no debouncer."""
         return getattr(getattr(self._coordinator, "action_debouncer", None), "pending_zones", ())
 
     def _write_count(self, zone_id: str) -> int:
-        """How many writes from any writer the zone has been stamped with."""
         reconciler = getattr(self._coordinator, "state_reconciler", None)
         return int(reconciler.write_count(zone_id)) if reconciler is not None else 0
 
     def _polled_now(self, zone_id: str) -> tuple[Any, Any, Any]:
-        """The latest polled zone's power, target temperature and overlay type; read from the poll, never from the card."""
+        # Read from the poll, never from the card.
         state = get_zone_state(getattr(self._coordinator, "data", None), zone_id)
         if not isinstance(state, dict):
             return None, None, None
@@ -834,7 +821,7 @@ class ZoneWriteLedger:
         return self._device_verdict(zone_id, entry, shown)
 
     def _device_verdict(self, zone_id: str, entry: ResendEntry, shown: str) -> OwnerVerdict:
-        """A HomeKit device that holds another value, changed after the put, was changed on the device or in Apple Home."""
+        # A HomeKit device that holds another value, changed after the put, was changed on the device or in Apple Home.
         provider = getattr(self._coordinator, "homekit_provider", None)
         if provider is None:
             return _SEND
@@ -849,7 +836,6 @@ class ZoneWriteLedger:
 
     @staticmethod
     def _moved_after(reading: Any, wanted: Any, put_at: datetime) -> Any:
-        """The value a HomeKit reading holds when it is not `wanted` and changed after `put_at`; None when it is unreadable, as wanted or older."""
         if not (isinstance(reading, tuple) and len(reading) == 3) or reading[0] is None or reading[0] == wanted:
             return None
         changed = reading[1]
@@ -989,7 +975,6 @@ class ZoneWriteLedger:
         self._arm_publish_wait("owed_write" if owed else "resend_recovery")
 
     def _arm_publish_wait(self, reason: str = "resend_recovery", *, ask: bool = True) -> None:
-        """Wait, once, for a publish with a newer zone fetch, and ask for that fetch: a HomeKit setup would not make one for up to the cloud-sync dial."""
         if self._publish_unsub is not None or self._closed:
             return
         coordinator = self._coordinator
@@ -998,12 +983,11 @@ class ZoneWriteLedger:
         if not ask:
             return
         self._publish_timeout = async_call_later(coordinator.hass, _RESEND_PUBLISH_WAIT_SECONDS, self._on_publish_timeout)
-        # A refused request still ends at the timeout, which drops the resend and keeps an owed change.
+        # The fetch is asked for because a HomeKit setup makes none for up to the cloud-sync dial; a refused request still ends at the timeout, which drops the resend and keeps an owed change.
         coordinator.hass.async_create_task(coordinator.async_request_zone_fetch(reason))
 
     @callback
     def _on_publish(self) -> None:
-        """Judge held resends and owed changes at the first publish that carries a newer zone fetch than the one when the cloud returned."""
         fetched = self._coordinator.last_zone_fetch_ts()
         # A failed poll, a bridge update or a poll without zone states publishes the zones it had before, which would read as unchanged.
         if fetched == self._publish_epoch:
@@ -1044,7 +1028,6 @@ class ZoneWriteLedger:
                 _LOGGER.warning("Write ledger: zone %s owed change could not be judged, it is kept for the next check", zone_id, exc_info=True)
 
     def _started_after_recovery(self, fetched: datetime | None, entry: WriteIntent) -> bool:
-        """Whether the zone fetch began after both the cloud's return and the owed change."""
         recovered = self._recovered_at
         return (
             isinstance(fetched, datetime) and isinstance(recovered, datetime) and isinstance(entry.created_at, datetime)
@@ -1053,7 +1036,6 @@ class ZoneWriteLedger:
 
     @callback
     def _on_publish_timeout(self, _now: datetime) -> None:
-        """Drop the held resends when no poll published within the wait, keep owed changes and ask once more, unless the cloud is down again and a later recovery will judge them."""
         self._publish_timeout = None
         self._disarm_publish()
         health = self._health
@@ -1080,7 +1062,6 @@ class ZoneWriteLedger:
         self._sync_listener()
 
     def _disarm_publish(self) -> None:
-        """Remove the wait for the next data publish and its timeout."""
         if self._publish_unsub is not None:
             self._publish_unsub()
             self._publish_unsub = None
@@ -1094,7 +1075,6 @@ class ZoneWriteLedger:
             held.cancel_timer()
 
     def _sync_listener(self) -> None:
-        """Keep exactly one CloudHealth listener while a resend or an owed change waits on the cloud, none otherwise."""
         wanted = not self._closed and (any(held.cancel_timer is None for held in self._held.values()) or self._has_owed())
         if not wanted:
             self._disarm_publish()
@@ -1107,7 +1087,6 @@ class ZoneWriteLedger:
             self._health = None
 
     def _release(self, zone_id: str, held: _HeldResend, previous: asyncio.Future[Any] | None = None) -> asyncio.Future[Any] | None:
-        """Run a held resend after `previous` has ended, unless the zone was changed by anyone else since the HomeKit put; return its task."""
         if not self.owned(zone_id, held.entry).send:
             return None
 
@@ -1189,7 +1168,6 @@ class ZoneWriteLedger:
             self._end_owed(zone_id, record.owed, IntentState.DROPPED, "a newer change was made to the zone", clear_off_mark=False)
 
     def _end_owed(self, zone_id: str, entry: WriteIntent, state: IntentState, why: str, *, clear_off_mark: bool) -> None:
-        """End the zone's owed change with one INFO line; the card attribute follows the entry, and an OFF the entry set goes with it."""
         record = self._records.get(zone_id)
         if record is None or record.owed is not entry:
             return
@@ -1205,7 +1183,6 @@ class ZoneWriteLedger:
         self._after_owed_change()
 
     def _after_owed_change(self) -> None:
-        """Drop the listener and the probe once nothing is owed, and keep the store in step."""
         self._sync_listener()
         if not self._has_owed():
             self._cancel_probe()
@@ -1215,7 +1192,7 @@ class ZoneWriteLedger:
         """Run the sweep without ever failing the poll that calls it; the first fault of an episode is a WARNING, the rest DEBUG."""
         try:
             self._sweep(now)
-        except Exception:  # broad on purpose: a ledger fault must not fail every poll, and the next sweep tries again  # broad on purpose: a ledger fault must not fail every poll, and the next sweep tries again
+        except Exception:  # broad on purpose: a ledger fault must not fail every poll, and the next sweep tries again
             level = logging.DEBUG if self._sweep_fault_open else logging.WARNING
             self._sweep_fault_open = True
             _LOGGER.log(level, "Write ledger: the write ledger sweep failed", exc_info=True)
@@ -1223,7 +1200,6 @@ class ZoneWriteLedger:
             self._sweep_fault_open = False
 
     def _sweep(self, now: datetime) -> None:
-        """Drop owed changes older than a day, then arm the judgement of those whose cloud is back; runs at the top of every poll."""
         if now.tzinfo is None:
             now = now.replace(tzinfo=UTC)
         for zone_id, record in list(self._records.items()):
@@ -1238,7 +1214,6 @@ class ZoneWriteLedger:
         self._arm_due_owed(now)
 
     def _arm_due_owed(self, now: datetime) -> None:
-        """Arm the one publish wait when the cloud is back and an owed change is due, which covers a window that ended with no REST success event."""
         if self._closed or self._publish_unsub is not None or self._coordinator.cloud_health.state is not CloudHealthState.OK:
             return
         due = [r for r in self._records.values() if r.owed is not None and (r.owed_retry_at is None or r.owed_retry_at <= now)]
@@ -1250,7 +1225,7 @@ class ZoneWriteLedger:
         self._arm_publish_wait("owed_write", ask=any(r.owed_waits < _OWED_MAX_WAITS for r in due))
 
     def owned_held(self, zone_id: str, entry: WriteIntent) -> HeldVerdict:
-        """The ownership table for a change held over HomeKit: F a foreign write stamp, D the device now, C the zone as the first fetch after the recovery shows it."""
+        """Judge a change held over HomeKit against the zone's write count, the device now and the zone as the cloud shows it."""
         power, target = self._entry_power(entry), entry.target.get("temperature")
         owner = entry.owner
         if power not in ("ON", "OFF") or (power == "ON" and not isinstance(target, int | float)) or owner is None or owner.write_count is None:
@@ -1285,7 +1260,6 @@ class ZoneWriteLedger:
 
     @staticmethod
     def _entry_power(entry: WriteIntent) -> Any:
-        """The power an owed change asks for."""
         return entry.target.get("power")
 
     @staticmethod
@@ -1293,7 +1267,6 @@ class ZoneWriteLedger:
         return HeldVerdict(HeldAction.DROP, reason)
 
     def _cloud_view(self, zone_id: str) -> _CloudView | None:
-        """The zone's power, target and overlay from the published zone data; None when it cannot be read."""
         power, celsius, _ = self._polled_now(zone_id)
         if power not in ("ON", "OFF"):
             return None
@@ -1307,7 +1280,6 @@ class ZoneWriteLedger:
         )
 
     def _device_view(self, zone_id: str) -> tuple[str | None, float | None]:
-        """The HomeKit device's power and target now; None for what cannot be read."""
         provider = getattr(self._coordinator, "homekit_provider", None)
         if provider is None or not provider.is_connected:
             return None, None
@@ -1316,7 +1288,6 @@ class ZoneWriteLedger:
         return (power if power in ("ON", "OFF") else None), (float(target) if isinstance(target, int | float) else None)
 
     def _judge_owed(self, zone_id: str) -> None:
-        """Judge the zone's owed change against the table and end it, or send what it owes; never raises."""
         record = self._records.get(zone_id)
         entry = record.owed if record is not None else None
         if record is None or entry is None:
@@ -1350,7 +1321,6 @@ class ZoneWriteLedger:
         self.spawn_task(zone_id, self._reapply(zone_id, entry, resume=resume), hass=self._coordinator.hass)
 
     async def _reapply(self, zone_id: str, entry: WriteIntent, *, resume: bool) -> None:
-        """Send the owed change, or delete the overlay to resume the schedule, inside the zone's send slot and behind the reserve gate."""
         coordinator = self._coordinator
         async with self.zone_order(zone_id):
             record = self._records.get(zone_id)
@@ -1426,7 +1396,6 @@ class ZoneWriteLedger:
         return sent
 
     def _start_probe(self) -> None:
-        """Start the zone-fetch probe chain while a change is owed; one chain at a time."""
         if self._probe_cancel is not None or self._closed or not self._has_owed():
             return
         self._probe_step = 0
@@ -1438,7 +1407,6 @@ class ZoneWriteLedger:
 
     @callback
     def _on_probe(self, _now: datetime) -> None:
-        """Ask for one zone fetch while the cloud is unreachable and a change is owed, then wait for the next step."""
         self._probe_cancel = None
         coordinator = self._coordinator
         if self._closed or not self._has_owed() or coordinator.cloud_health.state is not CloudHealthState.UNREACHABLE:
@@ -1493,13 +1461,12 @@ class ZoneWriteLedger:
         return intent if intent is not None and intent.entity_id == entity_id else None
 
     def _arm_owed_recovery(self) -> None:
-        """Listen for the cloud's return and, while it is unreachable, probe it."""
         self._sync_listener()
         if self._coordinator.cloud_health.state is CloudHealthState.UNREACHABLE:
             self._start_probe()
 
     def _save_owed(self) -> None:
-        """Queue the delayed save of the owed entries; the loader is gone once the entry is torn down."""
+        # The loader is gone once the entry is torn down.
         loader = getattr(self._coordinator, "data_loader", None)
         if loader is not None:
             loader.save_write_ledger(self.to_store())
@@ -1523,7 +1490,7 @@ class ZoneWriteLedger:
 
     @staticmethod
     def _is_storable(entry: WriteIntent) -> bool:
-        """Whether the entry has everything the judgement needs, so a stored one is never dropped as incomplete."""
+        # Only an entry the judgement would not drop as incomplete is saved.
         power, temperature = entry.target.get("power"), entry.target.get("temperature")
         return (
             entry.state is IntentState.HELD_LOCAL and isinstance(entry.kind, IntentKind)
@@ -1567,7 +1534,6 @@ class ZoneWriteLedger:
             self._save_owed()
 
     def _entry_from_row(self, zone_id: str, row: Any) -> WriteIntent:
-        """Build the owed entry of one stored row, stamped with the zone's write count now; ValueError names what is wrong."""
         if not isinstance(row, dict):
             raise ValueError("the row is not a mapping")  # noqa: TRY004 - one error type for the caller
         created_raw = row.get("created_at")
@@ -1612,9 +1578,9 @@ class ZoneWriteLedger:
         return owed is not None and owed.state is IntentState.HELD_LOCAL and owed.kind is not IntentKind.POWER_OFF
 
 
-def ordered_zone_write(coordinator: object, zone_id: str) -> AbstractAsyncContextManager[bool]:
-    """The zone's send slot for one overlay request; no slot for a non-zone call or a coordinator without a ledger."""
-    ledger = getattr(coordinator, "write_ledger", None)
+def ordered_zone_write(coordinator: TadoDataUpdateCoordinator, zone_id: str) -> AbstractAsyncContextManager[bool]:
+    """The zone's send slot for one overlay request; no slot for a non-zone call."""
+    ledger = coordinator.write_ledger
     if not zone_id or not isinstance(ledger, ZoneWriteLedger):
         return nullcontext(False)
     return ledger.zone_order(zone_id)

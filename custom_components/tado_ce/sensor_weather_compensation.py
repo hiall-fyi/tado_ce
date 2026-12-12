@@ -45,11 +45,8 @@ class TadoWeatherCompensationTargetSensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Update target flow temperature from coordinator data."""
         wc = self.coordinator.data.get("weather_compensation")
         if not wc:
-            # No weather-compensation data: unavailable, and drop the last
-            # value so a stale flow temperature does not linger.
             self._attr_native_value = None
             self._data_present = False
             self.async_write_ha_state()
@@ -95,7 +92,6 @@ class TadoWeatherCompensationStatusSensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Update engine status from coordinator data."""
         wc = self.coordinator.data.get("weather_compensation")
         if not wc:
             self._attr_native_value = "disabled"

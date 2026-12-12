@@ -1,14 +1,4 @@
-"""Tado CE shared helpers: masking, retry delay, datetime parsing, overlay termination, refresh trigger.
-
-Pure functions used across the integration. The masking
-helpers (`mask_serial`, `mask_serial_dict`, `mask_home_id`)
-exist to keep PII out of shipped logs, every emit referring
-to a device serial / home_id should route through them.
-
-Also hosts `PerEntityAvailabilityMixin`, the one shared entity mixin
-that lets a `CoordinatorEntity` subclass surface its own data presence
-through `available` instead of only the coordinator's poll status.
-"""
+"""Shared helpers for log masking, zone data access, write routing, overlay termination, retry and cloud reading trust."""
 
 from __future__ import annotations
 
@@ -57,11 +47,7 @@ if TYPE_CHECKING:
     from .coordinator import TadoDataUpdateCoordinator
     from .zone_config_manager import ZoneConfigManager
 
-    # PerEntityAvailabilityMixin is only ever mixed into a CoordinatorEntity, whose
-    # `available` property it composes with `super()`. Declaring that host shape
-    # here (type-check only) lets mypy --strict resolve `super().available`; at
-    # runtime the mixin stays a plain object so it adds nothing to the MRO but its
-    # own `available`.
+    # Type-check only: the mixin always sits on a CoordinatorEntity, so declaring it lets mypy resolve super().available while the runtime base stays object.
     _AvailabilityHost = CoordinatorEntity[Any]
 else:
     _AvailabilityHost = object
@@ -81,18 +67,12 @@ REASON_NOT_MANUAL: Final = "the overlay mode is not MANUAL"
 # Every CloudHealth state in which the cloud refuses or cannot take a write.
 _CLOUD_DOWN_STATES: Final = frozenset(state for state in CloudHealthState if state is not CloudHealthState.OK)
 
-# Serial number masking: keep prefix + first few chars for debugging, mask the rest.
-# Bridge serials (IB...) are especially sensitive: combined with the 4-digit auth
-# code printed on the bridge, a full serial in shared logs enables brute-force.
+# Bridge serials (IB...) are sensitive, because with the 4-digit auth code printed on the bridge a full serial in shared logs enables brute force.
 _SERIAL_VISIBLE_CHARS: int = 6
 
 
 def mask_serial(serial: str) -> str:
-    """Mask a device or bridge serial for safe logging.
-
-    Keeps the first few characters visible for debugging (e.g. 'VA0315...',
-    'IB0123...') and replaces the rest with '…'.
-    """
+    """Mask a device or bridge serial for safe logging, keeping the first 6 characters."""
     if not serial or len(serial) <= _SERIAL_VISIBLE_CHARS:
         return serial
     return serial[:_SERIAL_VISIBLE_CHARS] + "…"
@@ -103,20 +83,12 @@ def mask_serial_dict(d: dict[str, str]) -> dict[str, str]:
     return {mask_serial(k): v for k, v in d.items()}
 
 
-# Tado home_id is a numeric per-account identifier, not strictly secret
-# (Tado's own logs already contain it) but identifies one user's home,
-# so we mask it in shipped log output. Multi-home users still get a
-# stable, distinguishable shape in their logs.
+# The home id is not secret but identifies one home, so shipped logs show only a prefix that still tells multi-home users apart.
 _HOME_ID_VISIBLE_CHARS: int = 3
 
 
 def mask_home_id(home_id: str | int | None) -> str:
-    """Mask a Tado home ID for safe logging.
-
-    Keeps the first few characters visible so multi-home users can
-    still distinguish entries (e.g. '123…' vs '987…') and replaces
-    the rest with '…'. Returns '<unknown>' when home_id is missing.
-    """
+    """Mask a Tado home ID for safe logging, keeping the first 3 characters and returning '<unknown>' when missing."""
     if home_id is None or home_id == "":
         return "<unknown>"
     s = str(home_id)
@@ -158,15 +130,7 @@ def mask_response_body(body: str, limit: int = 200) -> str:
 
 
 class PerEntityAvailabilityMixin(_AvailabilityHost):
-    """Compose per-entity data presence with coordinator availability.
-
-    ``CoordinatorEntity.available`` reports only ``coordinator.last_update_success``
-    and shadows ``Entity._attr_available`` via the MRO, so a subclass that tracks
-    its own data presence never surfaces it. Subclasses set ``self._data_present``
-    in their update path; this mixin ANDs it with the coordinator's availability so
-    a per-entity data gap reads as unavailable while a coordinator failure still
-    wins. List this mixin FIRST in the bases so it owns ``available``.
-    """
+    """Combine a subclass's own `_data_present` with coordinator availability; list it first in the bases so it owns `available`."""
 
     _data_present: bool = False
 
@@ -185,14 +149,7 @@ def live_zones(zones_info: list[Any], coord_data: dict[str, Any] | None) -> list
 
 
 def get_zone_states(coord_data: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Extract zone states dict from coordinator data.
-
-    Handles all null-safety: None coord_data, missing "zones" key,
-    missing "zoneStates" key.
-
-    Returns:
-        Dict mapping zone_id -> zone_state_dict, or empty dict.
-    """
+    """Return the zoneStates dict from coordinator data, empty when anything on the path is missing."""
     if not coord_data:
         return {}
     zones = coord_data.get("zones")
@@ -221,7 +178,7 @@ def resolve_home_presence(
     coord_data: dict[str, Any] | None,
     zone_fetch_started: datetime | None = None,
 ) -> tuple[str, bool, str] | None:
-    """Return (presence, locked, source); home_state exists only with Home State Sync on, the zone fetch always carries tadoMode."""
+    """Return (presence, locked, source): the injected or fetched home_state presence when it is current, else the first zone tadoMode, else a bare home_state."""
     home_state = (coord_data or {}).get("home_state")
     if home_state and "presence" in home_state and not (
         "injected_until" in home_state and _injected_home_state_superseded(home_state, zone_fetch_started)
@@ -262,10 +219,7 @@ def get_entity_zone_identity(coord_data: dict[str, Any] | None) -> dict[str, tup
 
 
 def get_zone_state(coord_data: dict[str, Any] | None, zone_id: str) -> dict[str, Any] | None:
-    """Get state for a single zone from coordinator data.
-
-    Convenience wrapper: get_zone_states(data).get(zone_id).
-    """
+    """Return one zone's state from coordinator data, or None."""
     return get_zone_states(coord_data).get(zone_id)
 
 
@@ -327,15 +281,8 @@ def parse_percentage(raw: Any) -> float | None:
 def resolve_boiler_flow_temperature(
     coordinator: TadoDataUpdateCoordinator,
 ) -> tuple[float | None, str | None]:
-    """Boiler flow temp: cloud data first, external binding as fallback, so the sensor and insight can't disagree.
-
-    Returns (value, source): "zone:<id>", "external", or (None, None).
-
-    The cloud side is picked on presence alone, not age. If Tado kept serving a stale flow value
-    while the bridge was offline, it would still beat a fresh external reading. No captured payload
-    shows whether `boilerFlowTemperature` carries a timestamp the way `heatingPower` does, so there
-    is nothing verified to check against yet.
-    """
+    """Return (value, source) for the boiler flow temperature, cloud data first and the external binding as fallback so sensor and insight cannot disagree."""
+    # The cloud side is picked on presence alone, not age, so a stale cloud value would beat a fresh external one.
     zone_states = get_zone_states(coordinator.data)
     for zone_id, zone_data in zone_states.items():
         activity_data = zone_data.get("activityDataPoints") or {}
@@ -379,9 +326,7 @@ def merge_homekit_into_zone_data(
         sensor_data = (zone_data.get("sensorDataPoints") or {}).copy()
         cloud_temp = (sensor_data.get("insideTemperature") or {}).get("celsius")
         cloud_humidity = (sensor_data.get("humidity") or {}).get("percentage")
-        # Default purpose="control": Smart Valve Control reads this merged
-        # insideTemperature as its calibration reference, so a per-zone
-        # display-source preference must NOT bend it.
+        # Smart Valve Control reads the merged insideTemperature of the default purpose="control", so a display-source preference must not bend it.
         merge_kwargs: dict[str, Any] = {"purpose": purpose}
         if purpose == "display":
             zcm = coordinator.zone_config_manager
@@ -390,12 +335,7 @@ def merge_homekit_into_zone_data(
             )
         merged_temp, temp_src = reconciler.merge_zone_temperature(zone_id, cloud_temp, **merge_kwargs)
         merged_hum, hum_src = reconciler.merge_zone_humidity(zone_id, cloud_humidity)
-        # Rebuild the nested dicts rather than setdefault(...)[key]=: the shallow
-        # .copy() above shares the nested insideTemperature/humidity objects with
-        # the coordinator's cloud cache, so an in-place write would overwrite the
-        # real cloud reading there (defeating display_temp_source="cloud" and
-        # pinning a stale HomeKit value as "cloud"). A fresh nested dict keeps the
-        # merge local to this returned copy.
+        # The shallow copy shares the nested insideTemperature and humidity dicts with the coordinator's cloud cache, so they are rebuilt instead of written in place.
         if merged_temp is not None:
             sensor_data["insideTemperature"] = {
                 **(sensor_data.get("insideTemperature") or {}),
@@ -406,9 +346,7 @@ def merge_homekit_into_zone_data(
                 **(sensor_data.get("humidity") or {}),
                 "percentage": merged_hum,
             }
-        # Only log when the merge changed something and differs from the last line
-        # logged for this zone and purpose; with no cloud data every entity update
-        # would otherwise repeat the same line.
+        # Logged only when the merge changed something and differs from the last line for this zone and purpose, or every entity update would repeat it.
         merge_state = (cloud_temp, merged_temp, temp_src, cloud_humidity, merged_hum, hum_src)
         if (cloud_temp != merged_temp or cloud_humidity != merged_hum) and _merge_logged.get((zone_id, purpose)) != merge_state:
             _merge_logged[(zone_id, purpose)] = merge_state
@@ -431,19 +369,13 @@ def merge_homekit_into_zone_data(
         return result
 
 
-# Backwards-compat alias for the `next_time_block` SERVICE argument only.
-# NEXT_TIME_BLOCK is not a valid overlay mode, the /api/v2 overlay endpoint
-# rejects a literal NEXT_TIME_BLOCK with HTTP 422. A user passing
-# overlay="next_time_block" to a service call still means "end at the next
-# automatic change", which is TADO_MODE, so we keep this one mapping to honour
-# that intent.
+# Alias for the next_time_block service argument only, because the /api/v2 overlay endpoint rejects a literal NEXT_TIME_BLOCK with HTTP 422.
 _OVERLAY_API_MAP: dict[str, str] = {
     "NEXT_TIME_BLOCK": "TADO_MODE",
 }
 
 
 def _map_overlay_to_api(mode: str) -> str:
-    """Map a legacy service-arg overlay value to its Tado API-accepted value."""
     return _OVERLAY_API_MAP.get(mode, mode)
 
 
@@ -469,7 +401,7 @@ def _cloud(reason: str) -> RouteDecision:
 
 
 def _overlay_refusal_reason(hass: HomeAssistant, zone_id: str, entry_id: str | None) -> str:
-    """Name which of the two overlay gates refused (called only after `should_use_homekit_for_overlay` said no)."""
+    """Name which of the two overlay gates refused, called only after `should_use_homekit_for_overlay` said no."""
     try:
         coordinator = _get_coordinator(hass, entry_id) if entry_id else None
         zone_config_manager = getattr(coordinator, "zone_config_manager", None)
@@ -524,18 +456,7 @@ def can_write_target(
 
 
 def should_use_homekit_for_overlay(hass: HomeAssistant, zone_id: str, entry_id: str | None = None) -> bool:
-    """Return True when a HomeKit local write is safe for this zone's overlay mode.
-
-    HomeKit writes carry no termination, the bridge sets only the TRV's target
-    state and Tado stamps a MANUAL overlay on any local-origin write. So HomeKit
-    is only correct when the chosen overlay mode IS MANUAL. TADO_MODE ("until
-    next automatic change") and TIMER need the explicit termination sent through
-    the cloud API.
-
-    A zone set to send changes via the cloud never uses HomeKit. Otherwise resolves
-    the zone's own overlay mode, else the hub's, and returns True only for MANUAL.
-    With no entry_id (or on a lookup error) falls back to the integration default.
-    """
+    """Return True only when the zone's overlay mode is MANUAL, because a HomeKit write carries no termination and Tado stamps MANUAL on it."""
     if not entry_id:
         return OVERLAY_MODE_DEFAULT == OVERLAY_MODE_MANUAL
 
@@ -592,15 +513,7 @@ def svc_schedule_zone_ids(
     zone_config_manager: ZoneConfigManager,
     hass: HomeAssistant,
 ) -> frozenset[str]:
-    """Return zone_ids eligible for the SVC-driven schedule fetch.
-
-    Eligible: svc_mode == "valve_target" and external_temp_sensor resolves
-    to a real entity (a stale entity_id fails closed, same as
-    read_external_sensor). Built from config, not from
-    coordinator.valve_controllers - that registry only populates after
-    the first full sync, so a registry-based gate would never fetch on
-    the sync this fix exists to unblock.
-    """
+    """Return the zones eligible for the SVC schedule fetch, built from config because valve_controllers only fills after the first full sync."""
     eligible: set[str] = set()
     for zone_id in zone_config_manager.zones:
         config = zone_config_manager.get_zone_config(zone_id)
@@ -617,10 +530,7 @@ def svc_schedule_zone_ids(
 
 
 def retry_delay(attempt: int, base_delay: float = RETRY_BASE_DELAY) -> float:
-    """Calculate jittered retry delay for the given attempt number.
-
-    Uses full jitter pattern: uniform random between 0 and base_delay^attempt.
-    """
+    """Return a full-jitter retry delay, uniform from 0 to base_delay**attempt and capped at MAX_RETRY_DELAY."""
     return random.uniform(0, min(MAX_RETRY_DELAY, base_delay**attempt))
 
 
@@ -632,21 +542,7 @@ async def async_retry_with_backoff[T](
     retryable_exceptions: tuple[type[Exception], ...] = (Exception,),
     on_retry: Callable[[int, Exception], Awaitable[None]] | None = None,
 ) -> T:
-    """Execute callback with exponential backoff retry.
-
-    Args:
-        callback: Async callable to execute.
-        max_attempts: Maximum number of attempts.
-        no_retry_exceptions: Exception types that should never be retried.
-        retryable_exceptions: Exception types eligible for retry.
-        on_retry: Optional async callback(attempt, error) called before each retry sleep.
-
-    Returns:
-        Result of successful callback execution.
-
-    Raises:
-        The last exception if all attempts exhausted, or any no_retry_exception immediately.
-    """
+    """Run callback with backoff retries, re-raising a no_retry exception at once and the last error when attempts run out."""
     if max_attempts < 1:
         msg = f"max_attempts must be >= 1, got {max_attempts}"
         raise ValueError(msg)
@@ -669,7 +565,6 @@ async def async_retry_with_backoff[T](
 
 
 def _get_coordinator(hass: HomeAssistant, entry_id: str) -> TadoDataUpdateCoordinator:
-    """Get coordinator from entry_id, or None."""
     try:
         entry = hass.config_entries.async_get_entry(entry_id)
         if entry and hasattr(entry, "runtime_data") and entry.runtime_data is not None:
@@ -680,13 +575,7 @@ def _get_coordinator(hass: HomeAssistant, entry_id: str) -> TadoDataUpdateCoordi
 
 
 def parse_iso_datetime(iso_str: str) -> datetime:
-    """Parse an ISO 8601 datetime string to a timezone-aware UTC datetime.
-
-    Naive datetimes (no tzinfo) are assumed UTC.
-
-    Raises:
-        ValueError: If the string cannot be parsed as ISO 8601.
-    """
+    """Parse an ISO 8601 string to an aware datetime, treating a naive one as UTC and raising ValueError when it cannot be parsed."""
     dt = datetime.fromisoformat(iso_str)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
@@ -764,7 +653,6 @@ def is_cloud_reading_untrusted(reading: Any, role_devices: list[Any], now: datet
 def _find_untrusted_readings(
     zone_states: dict[str, Any], zones_info: list[Any], now: datetime,
 ) -> frozenset[tuple[str, str]]:
-    """Return the (zone_id, key) pairs whose reading should be withheld."""
     info_by_id = {str(z.get("id")): z for z in zones_info if isinstance(z, dict)}
     withheld: set[tuple[str, str]] = set()
     for zone_id, zone in zone_states.items():
@@ -788,7 +676,6 @@ def _find_untrusted_readings(
 
 
 def _drop_readings(zone_data: dict[str, Any], withheld: frozenset[tuple[str, str]]) -> dict[str, Any]:
-    """Return a copy of zone_data without the withheld readings, rebuilding every level touched."""
     zone_states = zone_data.get("zoneStates")
     if not withheld or not isinstance(zone_states, dict):
         return zone_data
@@ -828,7 +715,7 @@ def apply_cloud_reading_trust(
     zone_states = zone_data.get("zoneStates")
     if not isinstance(zone_states, dict) or not zone_states:
         return zone_data, previous
-    # zones_info is None only before any zone list was stored; keep the last verdict then.
+    # No usable zone list (none stored yet, or an empty one) leaves the last verdict in place.
     withheld = _find_untrusted_readings(zone_states, zones_info, now) if isinstance(zones_info, list) else previous
     return _drop_readings(zone_data, withheld), withheld
 
@@ -846,12 +733,7 @@ async def async_trigger_immediate_refresh(
     force: bool = False,
     skip_debounce: bool = False,
 ) -> None:
-    """Ask the entity's coordinator for an immediate (debounced) refresh.
-
-    `force=True` bypasses the entity-domain filter (the quota check still
-    runs) so button-driven writes are refreshed; `skip_debounce=True`
-    removes the debounce delay entirely (also button-style flow).
-    """
+    """Ask the entity's coordinator for a debounced refresh; force bypasses the entity-domain filter and skip_debounce drops the delay."""
     try:
         from homeassistant.helpers import entity_registry as er
 
@@ -883,12 +765,7 @@ async def async_trigger_immediate_refresh(
 
 
 def get_optimistic_window(hass: HomeAssistant, entry_id: str | None = None) -> float:
-    """Compute how long entities should hold optimistic state after a write.
-
-    Window = `refresh_debounce_seconds` + a small buffer. Falls
-    back to the integration default when the config can't be
-    read (e.g. coordinator not yet wired).
-    """
+    """Return how long entities hold optimistic state after a write: the refresh debounce plus a buffer, else the default."""
     from .const import DEFAULT_OPTIMISTIC_WINDOW_SECONDS, OPTIMISTIC_WINDOW_BUFFER_SECONDS
 
     try:
@@ -907,7 +784,6 @@ def get_optimistic_window(hass: HomeAssistant, entry_id: str | None = None) -> f
 
 def get_homekit_cloud_lag_seconds(hass: HomeAssistant, entry_id: str | None = None) -> float:
     """Return the cloud lag, never below the optimistic hold and never above the write protection window."""
-    # Imported here to keep helpers free of a module-level state_reconciler dependency
     from .const import OPTIMISTIC_WINDOW_BUFFER_SECONDS
     from .state_reconciler import WRITE_PROTECTION_WINDOW
 
@@ -916,17 +792,7 @@ def get_homekit_cloud_lag_seconds(hass: HomeAssistant, entry_id: str | None = No
 
 
 def get_overlay_termination(hass: HomeAssistant, entry_id: str | None = None) -> dict[str, Any]:
-    """Get the termination dict for overlay API calls.
-
-    Args:
-        hass: Home Assistant instance
-        entry_id: Optional config entry ID for per-entry lookup
-
-    Returns:
-        {"type": "TADO_MODE"} or {"type": "MANUAL"} or {"type": "TIMER", "durationInSeconds": ...}
-        The /api/v2 overlay endpoint accepts MANUAL, TADO_MODE, TIMER.
-
-    """
+    """Return the overlay termination dict for the entry's overlay mode, which the /api/v2 endpoint accepts as MANUAL, TADO_MODE or TIMER."""
     mode = OVERLAY_MODE_DEFAULT
     duration = TIMER_DURATION_DEFAULT
     if entry_id:
@@ -938,7 +804,6 @@ def get_overlay_termination(hass: HomeAssistant, entry_id: str | None = None) ->
         except (AttributeError, TypeError):
             _LOGGER.debug("helpers: entry %s coordinator missing overlay/timer attrs, using defaults", entry_id)
 
-    # Map internal storage values to API-accepted values
     mode = _map_overlay_to_api(mode)
 
     if mode == "TIMER":
@@ -948,19 +813,7 @@ def get_overlay_termination(hass: HomeAssistant, entry_id: str | None = None) ->
 
 
 def get_zone_overlay_termination(hass: HomeAssistant, zone_id: str, entry_id: str | None = None) -> dict[str, Any]:
-    """Get the termination dict for overlay API calls with per-zone support.
-
-    Uses the zone's own overlay mode and timer when set, otherwise the hub's.
-
-    Args:
-        hass: Home Assistant instance
-        zone_id: Zone ID to get overlay mode for
-        entry_id: Optional config entry ID for per-entry lookup
-
-    Returns:
-        {"type": "..."} or {"type": "...", "durationInSeconds": ...} for Timer mode
-
-    """
+    """Return the overlay termination dict using the zone's own overlay mode and timer when set, else the hub's."""
     zone_config_manager = None
     if entry_id:
         try:
@@ -1011,14 +864,7 @@ def build_timer_termination(
     zone_id: str | None = None,
     entry_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build termination dict for set_timer / set_overlay calls.
-
-    Priority:
-    1. duration_minutes → TIMER
-    2. overlay='next_time_block' → TADO_MODE
-    3. overlay='manual' → MANUAL
-    4. fallback → per-zone overlay termination
-    """
+    """Build the termination dict for set_timer and set_overlay: a duration first, then an overlay of next_time_block or manual, then the zone and hub config."""
     if duration_minutes:
         minutes = int(duration_minutes)
         if not TIMER_DURATION_MIN <= minutes <= TIMER_DURATION_MAX:
@@ -1032,13 +878,11 @@ def build_timer_termination(
         if api_mode in ("TADO_MODE", "MANUAL"):
             return {"type": api_mode}
 
-    # Fall back to per-zone / global overlay config
     if hass and zone_id:
         return get_zone_overlay_termination(hass, zone_id, entry_id=entry_id)
     if hass:
         return get_overlay_termination(hass, entry_id=entry_id)
 
-    # Ultimate fallback
     return {"type": "MANUAL"}
 
 
@@ -1049,7 +893,7 @@ def unlisted_zone_keys(d: dict[str, Any], current_zones: frozenset[str]) -> list
 
 def retry_after_to_minutes(seconds: int) -> str:
     """Format retry-after seconds as minute count for user-facing messages."""
-    # WHY: floor at 1, a 30-second cooldown still reads "Try again in 1 min."
+    # Floored at 1 so a 30 second cooldown still reads "Try again in 1 min."
     return str(max(1, seconds // 60))
 
 

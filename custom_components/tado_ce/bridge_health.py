@@ -35,10 +35,7 @@ class BridgeHealthState:
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> BridgeHealthState:
-        """Restore health state from a persisted dict.
-
-        Validates each field individually so corrupt data never causes a crash.
-        """
+        """Restore health state from a persisted dict, validating each field so corrupt data cannot crash."""
         state = cls()
         if isinstance(data.get("consecutive_failures"), int):
             state.consecutive_failures = data["consecutive_failures"]  # type: ignore[assignment]
@@ -47,7 +44,7 @@ class BridgeHealthState:
             try:
                 state.last_successful_poll = parse_iso_datetime(poll_str)
             except (ValueError, TypeError):
-                pass  # Corrupt timestamp: keep default None
+                pass
         if isinstance(data.get("last_error"), str):
             state.last_error = data["last_error"]  # type: ignore[assignment]
         if isinstance(data.get("last_response_time_ms"), (int, float)):

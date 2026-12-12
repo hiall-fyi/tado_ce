@@ -56,12 +56,10 @@ class ZoneEntityMixin(_ZoneHost):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle coordinator data update."""
         self.update()
         self.async_write_ha_state()
 
     async def _async_restore_target(self, default: float | None) -> None:
-        """Restore the last target across a restart, fall back to `default`, then prime from a published fetch."""
         last_state = await self.async_get_last_state()
         restored: float | None = None
         attributes = last_state.attributes if last_state else {}
@@ -82,7 +80,6 @@ class ZoneEntityMixin(_ZoneHost):
                 self._LOG_LABEL, self._zone_name, self._attr_native_target_temperature,
             )
         elif default is not None and self._attr_native_target_temperature is None:
-            # No previous state: a default keeps the card controls usable immediately.
             self._attr_native_target_temperature = default
             _LOGGER.debug(
                 "%s: %s has no previous state, defaulting target to %s°C",
@@ -94,10 +91,8 @@ class ZoneEntityMixin(_ZoneHost):
             self.update()
 
     def _skip_update_while_fresh(self, *, has_state: bool) -> bool:
-        """Return True when `update()` should stop because a fresh optimistic state is held and no fetch landed since."""
         if not (self.coordinator.is_entity_fresh(self.entity_id) and not fetch_landed_since_write(self)):
             return False
-        # Boot-freshness safety net: never skip an entity that has no cached state yet.
         if has_state:
             _LOGGER.debug("%s: %s skipping update, entity is fresh", self._LOG_LABEL, self._zone_name)
             return True
@@ -107,7 +102,6 @@ class ZoneEntityMixin(_ZoneHost):
         return False
 
     async def _async_timer_result(self, write: Awaitable[Any]) -> bool:
-        """Await a timer write: a typed cloud rejection re-raises, a plain failure returns False."""
         try:
             await write
         except HomeAssistantError as err:

@@ -37,7 +37,6 @@ def cloud_health_view(
 
 
 def _remaining_of(snapshot: Mapping[str, Any] | None) -> int | None:
-    """Return the snapshot's `remaining` when it is a real int, else None."""
     if not isinstance(snapshot, Mapping):
         return None
     value = snapshot.get("remaining")

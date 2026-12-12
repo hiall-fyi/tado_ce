@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import functools
 import logging
 from typing import TYPE_CHECKING, Any
 
+import aiohttp
+from homeassistant.components.climate import HVACAction, HVACMode
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import homeassistant.helpers.config_validation as cv
@@ -15,7 +18,9 @@ from homeassistant.helpers.service import async_register_platform_entity_service
 import probatio as vol
 
 from . import ratelimit as _ratelimit
-from .climate_base import cancel_zone_tap
+from .climate_ac import TADO_TO_HA_HVAC_MODE
+from .climate_base import _find_zone_entity, cancel_zone_tap
+from .climate_helpers import api_call_with_rollback
 from .const import (
     DAY_TYPES,
     DEVICE_OFFSET_MAX,
@@ -29,6 +34,7 @@ from .const import (
     SERVICE_ACTIVATE_CLIMATE_OPEN_WINDOW,
     SERVICE_ADD_METER_READING,
     SERVICE_DEACTIVATE_CLIMATE_OPEN_WINDOW,
+    SERVICE_GET_CLIMATE_SCHEDULE,
     SERVICE_GET_CLIMATE_TEMPERATURE_OFFSET,
     SERVICE_GET_FLOW_TEMPERATURE_SETTINGS,
     SERVICE_IDENTIFY_DEVICE,
@@ -40,6 +46,7 @@ from .const import (
     SERVICE_SET_CLIMATE_ACTIVE_TIMETABLE,
     SERVICE_SET_CLIMATE_AWAY_CONFIGURATION,
     SERVICE_SET_CLIMATE_OPEN_WINDOW_MODE,
+    SERVICE_SET_CLIMATE_SCHEDULE_BLOCKS,
     SERVICE_SET_CLIMATE_SCHEDULE_TEMPERATURE,
     SERVICE_SET_CLIMATE_TIMER,
     SERVICE_SET_TEMP_OFFSET,
@@ -52,8 +59,14 @@ from .const import (
 from .error_dispatch import dispatch_to_service_call, handle_background_write_error, is_typed_cloud_rejection
 from .exceptions import TadoAuthError, TadoBlockedError, TadoRateLimitError, TadoSyncError
 from .helpers import async_trigger_immediate_refresh, build_timer_termination, live_zones, mask_serial
-from .schedule_helpers import async_refresh_zone_schedule
-from .services_helpers import run_service_call
+from .schedule_helpers import (
+    async_refresh_zone_schedule,
+    async_store_written_day,
+    schedule_read_cost,
+    validate_schedule_blocks,
+)
+from .services_helpers import UnknownWriteOutcome, run_service_call
+from .water_heater_helpers import api_call_with_rollback_wh
 from .write_optimizer import ResumeGuard
 
 if TYPE_CHECKING:
@@ -65,12 +78,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Timer validation constants
-TIMER_PARTS_COUNT = 3  # HH:MM:SS format
-MAX_TIMER_HOURS = TIMER_DURATION_MAX // 60
-MAX_TIMER_MINUTES = 59
-MAX_TIMER_SECONDS = 59
-
 # Water heater temperature bounds (°C)
 WATER_HEATER_MIN_TEMP = 30
 WATER_HEATER_MAX_TEMP = 80
@@ -80,7 +87,6 @@ def _raise_service_error(
     translation_key: str,
     **placeholders: object,
 ) -> None:
-    """Raise a translated `HomeAssistantError` so the failure shows as an HA UI toast."""
     raise HomeAssistantError(
         translation_domain=DOMAIN,
         translation_key=translation_key,
@@ -93,7 +99,6 @@ def _find_entity_by_id(
     platform_domain: str,
     entity_id: str,
 ) -> object | None:
-    """Look up an entity instance by entity_id via the public `async_get_platforms` API."""
     for platform in async_get_platforms(hass, DOMAIN):
         if platform.domain == platform_domain:
             for ent in platform.entities.values():
@@ -103,7 +108,6 @@ def _find_entity_by_id(
 
 
 def _get_zone_device_serial(zone_id: str, data_loader: DataLoader | None = None) -> str | None:
-    """Return the first device serial for a zone, or None when not in cache."""
     try:
         if data_loader is None:
             return None
@@ -113,16 +117,13 @@ def _get_zone_device_serial(zone_id: str, data_loader: DataLoader | None = None)
 
         for zone in zones_info:
             if str(zone.get("id")) == zone_id:
-                # `devices` can come back as null on a fresh zone;
-                # `or []` covers both null and missing-key cases.
+                # `devices` can come back as null on a fresh zone, so `or []` is needed.
                 for device in zone.get("devices") or []:
                     serial = device.get("shortSerialNo")
                     if serial:
                         return serial  # type: ignore[no-any-return]
         return None
     except (AttributeError, TypeError, KeyError, OSError) as e:
-        # AttributeError / TypeError / KeyError: malformed zones_info.
-        # OSError: load_zones_info_file disk read failure.
         _LOGGER.warning(
             "Services: could not look up device serial for zone "
             "%s (%s), service call will skip per-device write",
@@ -132,7 +133,6 @@ def _get_zone_device_serial(zone_id: str, data_loader: DataLoader | None = None)
 
 
 def _get_zone_device_serials(zone_id: str, data_loader: DataLoader | None = None) -> list[str]:
-    """Return every device serial in a zone, used for multi-TRV writes (e.g. set_climate_temperature_offset)."""
     serials = []
     try:
         if data_loader is None:
@@ -159,12 +159,6 @@ def _get_zone_device_serials(zone_id: str, data_loader: DataLoader | None = None
 
 
 def _resolve_coordinator(hass: HomeAssistant, entity_id: str) -> TadoDataUpdateCoordinator:
-    """Resolve which Tado CE coordinator owns this entity_id.
-
-    Raises a translated `ServiceValidationError` when the entity
-    isn't ours, or a `HomeAssistantError` when its config entry isn't loaded; those errors
-    surface in the HA UI.
-    """
     from homeassistant.helpers import entity_registry as er
 
     registry = er.async_get(hass)
@@ -213,7 +207,6 @@ def _resolve_coordinator(hass: HomeAssistant, entity_id: str) -> TadoDataUpdateC
 
 
 def _resolve_coordinator_for_device(hass: HomeAssistant, device_serial: str) -> TadoDataUpdateCoordinator:
-    """Resolve which Tado CE coordinator owns this device serial."""
     from homeassistant.helpers import device_registry as dr
 
     device_registry = dr.async_get(hass)
@@ -246,11 +239,7 @@ def _resolve_coordinator_for_device(hass: HomeAssistant, device_serial: str) -> 
                     translation_placeholders={"device_serial": mask_serial(device_serial)},
                 )
 
-    # Only bridges are registered with a device-serial identifier
-    # (register_bridge_devices); TRVs and thermostats attach to a zone-keyed
-    # device, so the registry lookup above never matches them. Fall back
-    # to the zones_info each loaded coordinator caches, the same serial→device
-    # data the offset / child-lock services route through.
+    # Only bridges are registered with a device-serial identifier, so TRVs and thermostats are found through the zones_info of each loaded coordinator.
     for config_entry in hass.config_entries.async_entries(DOMAIN):
         coordinator = getattr(config_entry, "runtime_data", None)
         if coordinator is None:
@@ -273,7 +262,6 @@ def _resolve_coordinator_for_device(hass: HomeAssistant, device_serial: str) -> 
 
 
 def _resolve_single_coordinator(hass: HomeAssistant) -> TadoDataUpdateCoordinator:
-    """Pick the only loaded Tado CE coordinator, or raise when ambiguous."""
     from .helpers import mask_home_id
 
     entries = hass.config_entries.async_entries(DOMAIN)
@@ -304,7 +292,6 @@ def _resolve_single_coordinator(hass: HomeAssistant) -> TadoDataUpdateCoordinato
 def _build_setting_from_captured(
     captured: CapturedState,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Rebuild a `set_zone_overlay` payload from a previously captured zone state."""
     setting: dict[str, Any] = {}
 
     if captured.entity_type in ("climate_heating", "climate_ac"):
@@ -313,17 +300,15 @@ def _build_setting_from_captured(
         )
         setting["power"] = captured.power or "ON"
         if captured.entity_type == "climate_ac" and captured.hvac_mode is not None:
-            setting["mode"] = captured.hvac_mode  # Raw API mode: COOL/HEAT/DRY/FAN
+            setting["mode"] = captured.hvac_mode
         if captured.temperature is not None:
             setting["temperature"] = {"celsius": captured.temperature}
-        if captured.fan_mode is not None:  # AC only
-            # Legacy units use the singular fanSpeed payload field; the key
-            # was recorded at capture time. Older snapshots without it
-            # default to the modern fanLevel.
+        if captured.fan_mode is not None:
+            # Legacy units use the fanSpeed field, so the capture records the key; older snapshots default to fanLevel.
             setting[captured.fan_key or "fanLevel"] = captured.fan_mode
-        if captured.swing_mode is not None:  # AC only
+        if captured.swing_mode is not None:
             setting["verticalSwing"] = captured.swing_mode
-        if captured.horizontal_swing_mode is not None:  # AC only
+        if captured.horizontal_swing_mode is not None:
             setting["horizontalSwing"] = captured.horizontal_swing_mode
 
     elif captured.entity_type == "water_heater":
@@ -332,9 +317,7 @@ def _build_setting_from_captured(
         if captured.temperature is not None:
             setting["temperature"] = {"celsius": captured.temperature}
 
-    # The captured termination came from an overlay GET, which
-    # carries response-only fields the PUT endpoint rejects
-    # (HTTP 422), strip them before sending.
+    # The captured termination came from an overlay GET and carries response-only fields that the PUT rejects with HTTP 422.
     termination: dict[str, Any] = _sanitize_termination_for_request(captured.termination)
 
     return setting, termination
@@ -343,13 +326,6 @@ def _build_setting_from_captured(
 def _sanitize_termination_for_request(
     captured_termination: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Trim response-only fields off a captured termination so the cloud accepts the PUT.
-
-    Response shape: `{type, typeSkillBasedApp, projectedExpiry,
-    expiry, remainingTimeInSeconds}`. Request shape:
-    `{type}` or `{type, durationInSeconds}`. Sending the
-    response shape unmodified results in HTTP 422.
-    """
     if not captured_termination or not isinstance(captured_termination, dict):
         return {"type": "MANUAL"}
 
@@ -357,9 +333,7 @@ def _sanitize_termination_for_request(
     sanitized: dict[str, Any] = {"type": t_type}
 
     if t_type == "TIMER":
-        # Request uses `durationInSeconds`; response uses
-        # `remainingTimeInSeconds` (countdown). Prefer the
-        # explicit request key when both are present.
+        # The request uses `durationInSeconds` and the response `remainingTimeInSeconds`; the request key wins when both exist.
         duration = (
             captured_termination.get("durationInSeconds")
             or captured_termination.get("remainingTimeInSeconds")
@@ -388,31 +362,8 @@ def _open_window_period(value: timedelta) -> timedelta:
     return value
 
 
-def _parse_time_period(time_period: Any) -> int:
-    """Convert `timedelta` or `HH:MM:SS` to a duration in minutes (1–720)."""
-    if isinstance(time_period, timedelta):
-        duration_minutes = int(time_period.total_seconds() / 60)
-    else:
-        time_parts = str(time_period).split(":")
-        if len(time_parts) != TIMER_PARTS_COUNT:
-            msg = f"Invalid time_period format: {time_period}. Expected HH:MM:SS"
-            raise ValueError(msg)
-
-        hours = int(time_parts[0])
-        minutes = int(time_parts[1])
-        seconds = int(time_parts[2])
-
-        if not (0 <= hours <= MAX_TIMER_HOURS):
-            msg = f"Hours must be 0-{MAX_TIMER_HOURS}, got {hours}"
-            raise ValueError(msg)
-        if not (0 <= minutes <= MAX_TIMER_MINUTES):
-            msg = f"Minutes must be 0-59, got {minutes}"
-            raise ValueError(msg)
-        if not (0 <= seconds <= MAX_TIMER_SECONDS):
-            msg = f"Seconds must be 0-59, got {seconds}"
-            raise ValueError(msg)
-
-        duration_minutes = hours * 60 + minutes + (seconds // 60)
+def _parse_time_period(time_period: timedelta) -> int:
+    duration_minutes = int(time_period.total_seconds() / 60)
 
     if duration_minutes < TIMER_DURATION_MIN:
         msg = f"Duration must be at least {TIMER_DURATION_MIN} minute, got {duration_minutes}"
@@ -427,7 +378,6 @@ def _parse_time_period(time_period: Any) -> int:
 async def _check_bootstrap_reserve(
     hass: HomeAssistant, entity_ids: list[str], cost: int = 1,
 ) -> TadoDataUpdateCoordinator | None:
-    """Verify the bootstrap-reserve quota is not critically low before a service write of `cost` calls."""
     if not entity_ids:
         return None
     try:
@@ -452,7 +402,6 @@ async def _check_bootstrap_reserve(
 
 
 def _check_timer_temperature(entity: Any, temperature: float) -> None:
-    """Refuse a temperature outside the range of this climate entity."""
     min_temp, max_temp = entity.min_temp, entity.max_temp
     if not min_temp <= temperature <= max_temp:
         raise ServiceValidationError(
@@ -470,7 +419,6 @@ def _check_timer_temperature(entity: Any, temperature: float) -> None:
 def _validate_timer_params(
     call: ServiceCall,
 ) -> tuple[float, int | None, str | None]:
-    """Parse and validate `set_climate_timer` params into `(temperature, duration_minutes, overlay)`."""
     temperature = call.data["temperature"]
     time_period = call.data.get("time_period")
     overlay = call.data.get("overlay")
@@ -483,7 +431,7 @@ def _validate_timer_params(
                 "Services: parsed time_period %s → %s minute(s)",
                 time_period, duration_minutes,
             )
-        except (ValueError, AttributeError, TypeError) as e:
+        except ValueError as e:
             error_msg = f"Failed to parse time_period: {e}"
             _LOGGER.warning(
                 "Services: time_period parse failed: %s",
@@ -505,7 +453,6 @@ async def _execute_timer_on_entity(
     duration_minutes: int | None,
     overlay: str | None,
 ) -> None:
-    """Run `async_set_timer` on one zone and raise when the entity reports the write failed."""
     extra = {} if overlay is None else {"overlay": overlay}
     success = await entity.async_set_timer(temperature=temperature, duration_minutes=duration_minutes, **extra)
     if not success:
@@ -536,7 +483,6 @@ async def handle_set_climate_timer(entity: Any, call: ServiceCall) -> None:
 
 
 def _notify_trusted_target_write(entity: Any, temperature: float, force_override: bool) -> None:
-    """Tell a zone's valve controller (if any) to adopt a trusted target."""
     controllers = entity.coordinator.valve_controllers
     if entity.zone_id in controllers:
         controllers[entity.zone_id].on_trusted_target_write(temperature, force_override)
@@ -555,14 +501,8 @@ async def handle_set_schedule_temperature(entity: Any, call: ServiceCall) -> Non
 def _validate_water_heater_timer_params(
     call: ServiceCall,
 ) -> tuple[int, float | None]:
-    """Parse + validate `set_water_heater_timer` params into `(duration_minutes, temperature)`."""
-    time_period = call.data.get("time_period")
+    time_period = call.data["time_period"]
     temperature = call.data.get("temperature")
-
-    if time_period is None:
-        error_msg = "time_period is required for set_water_heater_timer service"
-        _LOGGER.warning("Services: %s", error_msg)
-        raise vol.Invalid(error_msg)
 
     try:
         duration_minutes = _parse_time_period(time_period)
@@ -570,7 +510,7 @@ def _validate_water_heater_timer_params(
             "Services: parsed time_period %s → %s minute(s)",
             time_period, duration_minutes,
         )
-    except (ValueError, AttributeError, TypeError) as e:
+    except ValueError as e:
         error_msg = f"Failed to parse time_period: {e}"
         _LOGGER.warning(
             "Services: time_period parse failed: %s",
@@ -595,20 +535,7 @@ async def handle_set_water_heater_timer(entity: Any, call: ServiceCall) -> None:
 
 
 async def handle_turn_off_all_zones(hass: HomeAssistant, call: ServiceCall) -> None:
-    """Place every climate zone (heating + AC) into a MANUAL OFF overlay.
-
-    Mirrors the Tado app's "Turn OFF all rooms"; schedules stay
-    suppressed until the user resumes each zone (or calls
-    `tado_ce.resume_climate_schedule`). Hot water is out of scope.
-
-    Multi-home installs raise a translated `multiple_entries` error so
-    the caller picks one home (same as `set_climate_away_configuration`).
-
-    Payload is the canonical OFF shape `{"type": "HEATING" |
-    "AIR_CONDITIONING", "power": "OFF"}` with a fresh
-    `{"type": "MANUAL"}` termination. Each zone's state is saved when its cloud call succeeds (an earlier saved state of the zone is kept, and nothing is saved while State Restore is off),
-    so `restore_climate_previous_state` can put the zone back (a scheduled zone returns to its schedule).
-    """
+    """Place every heating and AC zone into a MANUAL OFF overlay, saving each zone's state for restore."""
     coord = _resolve_single_coordinator(hass)
 
     zones_info = coord.data_loader.get_cached("zones_info")
@@ -640,52 +567,98 @@ async def handle_turn_off_all_zones(hass: HomeAssistant, call: ServiceCall) -> N
         )
 
     failures: list[tuple[str, str]] = []
+    unanswered: list[str] = []
     success_count = 0
     for zone_id, zone_type in target_zones:
-        ok = await run_service_call(
-            hass=hass,
-            coordinator=coord,
-            zone_id=zone_id,
-            entity_type="climate_ac" if zone_type == "AIR_CONDITIONING" else "climate_heating",
-            api_coro=coord.api_client.set_zone_overlay(
-                zone_id,
-                {"type": zone_type, "power": "OFF"},
-                {"type": "MANUAL"},
-            ),
-            capture_source="set_hvac_mode",
-            refresh_entity_id=None,
-            reason="turn_off_all_zones",
-            own_power_off=True,
+        lost = False
+        api_coro = coord.api_client.set_zone_overlay(
+            zone_id,
+            {"type": zone_type, "power": "OFF"},
+            {"type": "MANUAL"},
         )
+        zone_entity = _find_zone_entity(hass, coord, zone_id)
+        if zone_entity is not None:
+            # Drop the zone's queued tap first, as run_service_call does.
+            cancel_zone_tap(hass, coord, zone_id)
+
+            async def _watch(coro: Any = api_coro) -> Any:
+                # The entity path raises one text for a refusal and a lost answer, so this write's own outcome is noted here; a timeout arrives as a cancel.
+                nonlocal lost
+                try:
+                    return await coro
+                except (TimeoutError, aiohttp.ClientError, asyncio.CancelledError):
+                    lost = True
+                    raise
+
+            try:
+                # The heating target is the frost value the entity's own OFF write paints; AC shows none.
+                await api_call_with_rollback(
+                    zone_entity, _watch(),
+                    hvac_mode=HVACMode.OFF, hvac_action=HVACAction.OFF, overlay_type="MANUAL",
+                    target_temp=OPEN_WINDOW_DEFAULT_TEMP if zone_type == "HEATING" else None,
+                    reason="turn_off_all_zones", capture_source="set_hvac_mode",
+                )
+                ok = True
+            except HomeAssistantError as err:
+                if err.translation_key != "cloud_write_failed":
+                    raise
+                ok = False
+            finally:
+                # A cancel before _watch starts closes only the wrapper, so the write it holds is closed here (a no-op once awaited).
+                api_coro.close()
+        else:
+            try:
+                ok = await run_service_call(
+                    hass=hass,
+                    coordinator=coord,
+                    zone_id=zone_id,
+                    entity_type="climate_ac" if zone_type == "AIR_CONDITIONING" else "climate_heating",
+                    api_coro=api_coro,
+                    capture_source="set_hvac_mode",
+                    refresh_entity_id=None,
+                    reason="turn_off_all_zones",
+                    own_power_off=True,
+                    raise_unknown=True,
+                )
+            except UnknownWriteOutcome:
+                ok, lost = False, True
         if ok:
             success_count += 1
+        elif lost:
+            failures.append((zone_id, "no answer from Tado, cannot tell whether it was switched off"))
+            unanswered.append(zone_id)
         else:
             failures.append((zone_id, "cloud rejected the call"))
 
-    if success_count == 0:
-        _raise_service_error(
-            "turn_off_all_zones_failed",
-            reasons=", ".join(f"zone {z}: {r}" for z, r in failures[:3]),
-        )
-    elif failures:
+    reasons = ", ".join(f"zone {z}: {r}" for z, r in failures[:3])
+    if success_count == 0 and not unanswered:
+        _raise_service_error("turn_off_all_zones_failed", reasons=reasons)
+    if success_count and failures:
         _LOGGER.warning(
             "Services: turn_off_all_climate_zones succeeded on %d of %d zone(s); "
-            "failed for %s",
+            "no answer for %s; refused for %s",
             success_count, len(target_zones),
-            ", ".join(z for z, _ in failures),
+            ", ".join(unanswered) or "none",
+            ", ".join(z for z, _ in failures if z not in unanswered) or "none",
         )
 
     # A forced zone fetch, so the poll reads the new state even while HomeKit would skip the zone states.
     coord.request_forced_zone_fetch()
     await coord.async_request_refresh()
+    if success_count == 0:
+        if len(unanswered) == len(failures):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown")
+        _raise_service_error("turn_off_all_zones_failed", reasons=reasons)
+    if unanswered:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown")
 
 
-async def handle_resume_schedule(entity: Any, call: ServiceCall) -> None:
+async def handle_resume_schedule(entity: Any, call: ServiceCall | None) -> None:
     """Service handler for the resume schedule services: clear the overlay on one zone."""
     hass, entity_id, _coord, zone_id = entity.hass, entity.entity_id, entity.coordinator, entity.zone_id
     # Read before the cancel below ends the entry: data from before the outage cannot show a change held since.
     owed_before = _coord.write_ledger.owes_change(zone_id) is True
-    # Before the on-schedule skip: a pending debounced write must not re-create an overlay.
+    # Cancel before the on-schedule skip so a pending debounced write cannot re-create an overlay.
     cancel_zone_tap(hass, _coord, zone_id)
     if ResumeGuard.should_skip_resume(_coord, zone_id, owed_before=owed_before):
         _LOGGER.debug(
@@ -697,28 +670,15 @@ async def handle_resume_schedule(entity: Any, call: ServiceCall) -> None:
 
     await _check_bootstrap_reserve(hass, [entity_id], cost=1)
 
-    api_success = await run_service_call(
-        hass=hass,
-        coordinator=_coord,
-        zone_id=zone_id,
-        entity_type=entity.entity_type,
-        api_coro=_coord.api_client.delete_zone_overlay(zone_id),
-        capture_source=None,
-        refresh_entity_id=entity_id,
-        reason="resume_schedule",
-        own_power_off=False,
-    )
-    if not api_success:
-        _LOGGER.warning(
-            "Services: resume schedule failed for %s, "
-            "the cloud rejected the call, the zone "
-            "remains on its overlay",
-            entity_id,
+    if entity.entity_type == "water_heater":
+        await api_call_with_rollback_wh(
+            entity, _coord.api_client.delete_zone_overlay(zone_id),
+            operation="auto", overlay_type=None, reason="resume_schedule",
         )
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="resume_schedule_failed",
-            translation_placeholders={"entity_id": entity_id},
+    else:
+        await api_call_with_rollback(
+            entity, _coord.api_client.delete_zone_overlay(zone_id),
+            hvac_mode=HVACMode.AUTO, hvac_action=HVACAction.IDLE, overlay_type=None, reason="resume_schedule",
         )
 
 
@@ -727,23 +687,33 @@ async def handle_set_active_timetable(entity: Any, call: ServiceCall) -> None:
     hass, entity_id, _coord, zone_id = entity.hass, entity.entity_id, entity.coordinator, entity.zone_id
     timetable_type = str(call.data["timetable"]).upper()
 
-    # One PUT, plus the read-back (the active timetable and one call per day block) when a schedule is cached.
-    read_back_calls = 1 + len(DAY_TYPES[timetable_type]) if isinstance(_coord.data_loader.get_zone_schedule(zone_id), dict) else 0
+    # One PUT, plus a reload when a schedule is cached; a lost answer reloads whichever timetable Tado kept, so the reload is priced at the largest.
+    read_back_calls = schedule_read_cost(_coord.data_loader, zone_id, "SEVEN_DAY") if isinstance(_coord.data_loader.get_zone_schedule(zone_id), dict) else 0
     await _check_bootstrap_reserve(hass, [entity_id], cost=1 + read_back_calls)
 
-    api_success = await run_service_call(
-        hass=hass,
-        coordinator=_coord,
-        zone_id=zone_id,
-        entity_type="climate",
-        api_coro=_coord.api_client.set_zone_active_timetable(zone_id, timetable_type),
-        capture_source=None,
-        refresh_entity_id=entity_id,
-        reason="set_active_timetable",
-        stamp_write=False,
-        cancels_pending_write=False,
-        own_power_off=None,
-    )
+    try:
+        api_success = await run_service_call(
+            hass=hass,
+            coordinator=_coord,
+            zone_id=zone_id,
+            entity_type="climate",
+            api_coro=_coord.api_client.set_zone_active_timetable(zone_id, timetable_type),
+            capture_source=None,
+            refresh_entity_id=entity_id,
+            reason="set_active_timetable",
+            stamp_write=False,
+            cancels_pending_write=False,
+            own_power_off=None,
+            raise_unknown=True,
+        )
+    except UnknownWriteOutcome:
+        known = _coord.data_loader.get_zone_schedule(zone_id)
+        if isinstance(known, dict):
+            try:
+                await async_refresh_zone_schedule(_coord, zone_id, str(known.get("name", entity_id)))
+            except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as read_err:
+                dispatch_to_service_call(read_err, _coord.config_entry, hass)
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown") from None
     if not api_success:
         _LOGGER.warning(
             "Services: set_climate_active_timetable failed for %s, "
@@ -768,25 +738,150 @@ async def handle_set_active_timetable(entity: Any, call: ServiceCall) -> None:
         _LOGGER.debug("Services: set_climate_active_timetable for %s has no cached schedule, skipping the read-back", entity_id)
 
 
+async def handle_get_climate_schedule(entity: Any, call: ServiceCall) -> dict[str, Any]:
+    """Service handler for `get_climate_schedule`: return the cached schedule of one zone, with no API call."""
+    cached = entity.coordinator.data_loader.get_zone_schedule(entity.zone_id)
+    if not isinstance(cached, dict) or cached.get("type") not in DAY_TYPES:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="schedule_not_cached",
+            translation_placeholders={"entity_id": entity.entity_id},
+        )
+    return {"type": cached["type"], "blocks": cached.get("blocks") or {}, "failed_days": cached.get("failed_days") or []}
+
+
+async def handle_set_schedule_blocks(entity: Any, call: ServiceCall) -> dict[str, Any]:
+    """Service handler for `set_climate_schedule_blocks`: replace one day type of the active timetable of a heating zone."""
+    hass, entity_id, _coord, zone_id = entity.hass, entity.entity_id, entity.coordinator, entity.zone_id
+    day_type, blocks = call.data["day_type"], call.data["blocks"]
+
+    if entity.zone_type != "HEATING":
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="schedule_write_heating_only",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    cached = _coord.data_loader.get_zone_schedule(zone_id)
+    schedule_type = cached.get("type") if isinstance(cached, dict) else None
+    if schedule_type not in DAY_TYPES:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="schedule_not_cached",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    # The blocks are checked against a timetable that has the day type; the day type itself is checked against the live one after the read.
+    probe_type = next((t for t, days in DAY_TYPES.items() if day_type in days), schedule_type)
+    problems = validate_schedule_blocks(day_type, blocks, probe_type, entity.min_temp, entity.max_temp)
+    if problems:
+        key, placeholders = problems[0]
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"entity_id": entity_id, **placeholders},
+        )
+
+    # The live type is unknown until the read: active read, PUT, and a refresh plus a reload each priced at the largest timetable.
+    await _check_bootstrap_reserve(hass, [entity_id], cost=2 + 2 * schedule_read_cost(_coord.data_loader, zone_id, "SEVEN_DAY"))
+
+    try:
+        active = await _coord.api_client.get_zone_active_timetable(zone_id)
+    except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as read_err:
+        dispatch_to_service_call(read_err, _coord.config_entry, hass)
+    if active is None:
+        _LOGGER.warning("Services: set_climate_schedule_blocks for %s got no answer for the active timetable, nothing was sent", entity_id)
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="set_schedule_blocks_failed",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    live_type = active.get("type")
+    if live_type in DAY_TYPES and live_type != schedule_type:
+        try:
+            await async_refresh_zone_schedule(_coord, zone_id, str(cached.get("name", entity_id)), fallback_type=live_type)
+        except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as read_err:
+            dispatch_to_service_call(read_err, _coord.config_entry, hass)
+        cached = _coord.data_loader.get_zone_schedule(zone_id)
+    problems = validate_schedule_blocks(day_type, blocks, live_type if live_type in DAY_TYPES else schedule_type, entity.min_temp, entity.max_temp)
+    if problems:
+        key, placeholders = problems[0]
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"entity_id": entity_id, **placeholders},
+        )
+
+    try:
+        api_success = await run_service_call(
+            hass=hass,
+            coordinator=_coord,
+            zone_id=zone_id,
+            entity_type="climate",
+            api_coro=_coord.api_client.set_zone_schedule_blocks(zone_id, day_type, blocks, active["id"]),
+            capture_source=None,
+            refresh_entity_id=entity_id,
+            reason="set_schedule_blocks",
+            stamp_write=False,
+            cancels_pending_write=False,
+            own_power_off=None,
+            raise_unknown=True,
+        )
+    except UnknownWriteOutcome:
+        try:
+            await async_refresh_zone_schedule(_coord, zone_id, str(cached.get("name", entity_id)))
+        except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as read_err:
+            dispatch_to_service_call(read_err, _coord.config_entry, hass)
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown") from None
+    if not api_success:
+        _LOGGER.warning(
+            "Services: set_climate_schedule_blocks failed for %s, the cloud rejected the call, the schedule is unchanged",
+            entity_id,
+        )
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="set_schedule_blocks_failed",
+            translation_placeholders={"entity_id": entity_id},
+        )
+    _LOGGER.info("Services: wrote %d schedule blocks for %s on %s", len(blocks), day_type, entity_id)
+    zone_name = str(cached.get("name", entity_id))
+    read_back = False
+    typed_err: TadoAuthError | TadoRateLimitError | TadoBlockedError | None = None
+    try:
+        read_back = await async_refresh_zone_schedule(_coord, zone_id, zone_name)
+    except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as read_err:
+        typed_err = read_err
+    except Exception:
+        # Broad on purpose: the write already went through and the read-back is a convenience, the written day is stored below.
+        _LOGGER.debug("Services: schedule read-back for %s raised", entity_id, exc_info=True)
+    refreshed = _coord.data_loader.get_zone_schedule(zone_id)
+    if not (read_back and isinstance(refreshed, dict) and day_type not in (refreshed.get("failed_days") or [])):
+        await async_store_written_day(_coord, zone_id, zone_name, day_type, blocks)
+        message = f"Services: wrote the schedule blocks for {entity_id} but the reload could not be used, the calendar shows the blocks that were sent"
+        if typed_err is not None:
+            handle_background_write_error(typed_err, _coord.config_entry, hass, message)
+        else:
+            _LOGGER.warning("%s", message)
+        refreshed = _coord.data_loader.get_zone_schedule(zone_id)
+    day_blocks = (refreshed.get("blocks") or {}).get(day_type, []) if isinstance(refreshed, dict) else []
+    return {"day_type": day_type, "blocks": day_blocks}
+
+
 async def handle_set_temp_offset(entity: Any, call: ServiceCall) -> None:
     """Service handler for `set_climate_temperature_offset`: write the offset to one zone."""
     await _write_zone_offset(entity, call.data.get("offset"))
 
 
 async def _write_zone_offset(entity: Any, offset: Any) -> None:
-    """Write the offset to every TRV in the zone, then read it back from the cloud for the cache."""
     hass, entity_id, _coord, zone_id = entity.hass, entity.entity_id, entity.coordinator, entity.zone_id
 
-    # Find ALL device serials for this zone (multi-TRV support)
     serials = await hass.async_add_executor_job(
         _get_zone_device_serials,
         zone_id,
         _coord.data_loader,
     )
     if serials:
-        # One write per device plus the readback.
+        # One write and one readback per valve.
         should_block, reason = await _ratelimit.async_check_bootstrap_reserve(
-            hass, coordinator=_coord, cost=len(serials) + 1,
+            hass, coordinator=_coord, cost=2 * len(serials),
         )
         if should_block:
             await _ratelimit.async_show_api_limit_notification(hass, reason)
@@ -794,9 +889,8 @@ async def _write_zone_offset(entity: Any, offset: Any) -> None:
                 translation_domain=DOMAIN,
                 translation_key="api_quota_critically_low",
             )
-        # Track per-device write success so we can
-        # distinguish total / partial / clean cases.
         success_count = 0
+        lost_count = 0
         typed_refusal: HomeAssistantError | None = None
         for serial in serials:
             try:
@@ -811,20 +905,22 @@ async def _write_zone_offset(entity: Any, offset: Any) -> None:
                     reason="set_temp_offset",
                     stamp_write=False,
                     cancels_pending_write=False,
+                    raise_unknown=True,
                 )
+            except UnknownWriteOutcome:
+                lost_count += 1
+                continue
             except HomeAssistantError as err:
-                # With a device already written, finish the bookkeeping and re-raise after it.
-                if success_count == 0 or not is_typed_cloud_rejection(err):
+                # With a device already written or lost, finish the bookkeeping and re-raise after it.
+                if (success_count == 0 and lost_count == 0) or not is_typed_cloud_rejection(err):
                     raise
                 typed_refusal = err
                 break
             if written:
                 success_count += 1
 
-        if success_count == 0:
-            # Don't update the cache or notify the sync
-            # controller, the user must see the failure
-            # so they can retry or investigate.
+        if success_count == 0 and lost_count == 0:
+            # Nothing is cached and the sync controller is not told, so the user sees the failure.
             _LOGGER.warning(
                 "Services: set_temperature_offset failed on "
                 "every device in %s (%d device(s)), cache "
@@ -840,42 +936,63 @@ async def _write_zone_offset(entity: Any, offset: Any) -> None:
                 },
             )
 
-        _LOGGER.info(
-            "Services: set offset %s°C for %s "
-            "(%d/%d device(s))",
-            offset, entity_id, success_count, len(serials),
-        )
-        if success_count < len(serials):
+        if success_count:
+            _LOGGER.info(
+                "Services: set offset %s°C for %s "
+                "(%d/%d device(s))",
+                offset, entity_id, success_count, len(serials),
+            )
+        if lost_count:
+            _LOGGER.warning(
+                "Services: set_temperature_offset got no answer from %d of %d device(s) of %s, "
+                "the first device is read again and its reported offset is cached",
+                lost_count, len(serials), entity_id,
+            )
+        elif success_count < len(serials):
             _LOGGER.warning(
                 "Services: partial offset write for %s. "
-                "%d of %d device(s) failed, cache will "
-                "hold the first device's readback, or the "
-                "written value when the readback is skipped",
+                "%d of %d device(s) failed, the cache is left untouched",
                 entity_id,
                 len(serials) - success_count,
                 len(serials),
             )
 
-        # Read the offset back from the cloud rather than
-        # caching the user's input, that breaks the
-        # automation feedback loop where `offset_celsius`
-        # reflects the automation's own last write.
-        try:
-            # A refused device means the cloud is refusing us, so the readback would only spend quota.
-            readback = None if typed_refusal else await _coord.api_client.get_device_offset(serials[0])
-        except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as err:
-            # The write already landed: recover (back-off / reauth) and carry on so the sync pause still starts.
-            handle_background_write_error(
-                err, _coord.config_entry, hass,
-                f"Services: offset readback for zone {zone_id} was refused after the write, "
-                "caching the written value and starting recovery",
-            )
-            readback = None
-        cache_value: float | None = readback if readback is not None else offset
+        # The cache takes a value only when every valve answered and the valves that report it agree.
+        cache_value: float | None = None
+        cacheable = False
+        if success_count == len(serials):
+            readbacks: list[float] = []
+            unread = False
+            for serial in serials:
+                try:
+                    held = await _coord.api_client.get_device_offset(serial)
+                except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as err:
+                    # The write already landed: recover once (back-off / reauth) and stop reading, so the sync pause still starts.
+                    handle_background_write_error(
+                        err, _coord.config_entry, hass,
+                        f"Services: offset readback for zone {zone_id} was refused after the write, "
+                        "the cache is left untouched and recovery starts",
+                    )
+                    unread = True
+                    break
+                if held is not None:
+                    readbacks.append(held)
+            if unread:
+                _LOGGER.warning("Services: a device of zone %s could not be read back, the cache is left untouched", zone_id)
+            elif readbacks and max(readbacks) - min(readbacks) > 0.05:
+                _LOGGER.warning(
+                    "Services: the devices of zone %s report different offsets (%s°C) after the write, "
+                    "the cache is left untouched",
+                    zone_id, ", ".join(str(r) for r in readbacks),
+                )
+            else:
+                # The cloud readback is cached in preference to the written value, so `offset_celsius` does not echo an automation's own last write.
+                cache_value = readbacks[0] if readbacks else offset
+                cacheable = True
 
         from .const import is_valid_device_offset
 
-        if not is_valid_device_offset(cache_value):
+        if cacheable and not is_valid_device_offset(cache_value):
             _LOGGER.warning(
                 "Services: offset readback for zone %s was "
                 "%s°C, outside the valid range, ignoring "
@@ -883,7 +1000,7 @@ async def _write_zone_offset(entity: Any, offset: Any) -> None:
                 "cached value",
                 zone_id, cache_value,
             )
-        else:
+        elif cacheable:
             cached_offsets = await _coord.data_loader.async_merge_store("offsets", {zone_id: cache_value})
 
             if _coord.data and isinstance(_coord.data, dict):
@@ -895,19 +1012,11 @@ async def _write_zone_offset(entity: Any, offset: Any) -> None:
                 zone_id, cache_value,
             )
 
-        # Notify the offset-sync controller BEFORE the
-        # refresh, otherwise the controller could fire an
-        # evaluation against the freshly-cached value and
-        # write a counter-correction that fights the
-        # service caller.
+        # Notify the offset-sync controller before the refresh, or it could evaluate the fresh cache and write a counter-correction.
         if zone_id in _coord.offset_sync_controllers:
             _coord.offset_sync_controllers[zone_id].on_external_offset_write()
 
-        # Smart Valve Control already compensates inside
-        # the controller; a non-zero device offset stacks
-        # on top and causes double compensation because
-        # the TRV's reported temperature is itself
-        # offset-adjusted.
+        # Smart Valve Control already compensates, so a non-zero device offset compensates twice.
         if (
             zone_id in _coord.valve_controllers
             and offset is not None
@@ -922,9 +1031,29 @@ async def _write_zone_offset(entity: Any, offset: Any) -> None:
                 zone_id, float(offset),
             )
 
+        partial = success_count < len(serials)
+        # Only a lost answer re-reads (the first valve's reported offset is cached); a partial refusal keeps the old cache, and a typed refusal skips it to save quota.
+        if lost_count and typed_refusal is None:
+            try:
+                await _coord.api_client.async_resync_offsets(
+                    _coord.data_loader.load_zones_info_file() or [], target_zone_id=zone_id,
+                )
+            except (TadoAuthError, TadoRateLimitError, TadoBlockedError) as err:
+                handle_background_write_error(
+                    err, _coord.config_entry, hass,
+                    f"Services: offset read of zone {zone_id} was refused after a partial write, starting recovery",
+                )
         await _coord.async_request_refresh()
         if typed_refusal is not None:
             raise typed_refusal
+        if lost_count:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown")
+        if partial:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="offset_write_failed",
+                translation_placeholders={"entity_id": str(entity_id), "device_count": str(len(serials))},
+            )
     else:
         _LOGGER.warning(
             "Services: no devices found for %s, "
@@ -948,22 +1077,26 @@ async def handle_add_meter_reading(hass: HomeAssistant, call: ServiceCall) -> No
     reading = call.data.get("reading")
     date = call.data.get("date")
 
-    success = await run_service_call(
-        hass=hass,
-        coordinator=_coord,
-        zone_id="",
-        entity_type="meter_reading",
-        api_coro=_coord.api_client.add_meter_reading(reading, date),  # type: ignore[arg-type]
-        capture_source=None,
-        refresh_entity_id=None,
-        reason="add_meter_reading",
-        stamp_write=False,
-    )
+    try:
+        success = await run_service_call(
+            hass=hass,
+            coordinator=_coord,
+            zone_id="",
+            entity_type="meter_reading",
+            api_coro=_coord.api_client.add_meter_reading(reading, date),  # type: ignore[arg-type]
+            capture_source=None,
+            refresh_entity_id=None,
+            reason="add_meter_reading",
+            stamp_write=False,
+            raise_unknown=True,
+        )
+    except UnknownWriteOutcome:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown_reading") from None
 
     if not success:
         _LOGGER.warning(
             "Services: add_meter_reading failed (reading=%s), "
-            "the cloud rejected the submission, please retry",
+            "the cloud rejected the submission",
             reading,
         )
         raise HomeAssistantError(
@@ -985,15 +1118,11 @@ async def handle_refresh(hass: HomeAssistant, call: ServiceCall) -> None:
     cm = coord.config_manager
 
     if fetch_type == FORCEABLE_FETCH_ZONE_STATES:
-        # Zone states are core polling data, not an optional feature, so
-        # there's no toggle to gate on here.
         enabled = True
     elif fetch_type == FORCEABLE_FETCH_MOBILE:
         enabled = cm.get_mobile_devices_enabled() and cm.get_mobile_devices_frequent_sync()
-    elif fetch_type == FORCEABLE_FETCH_HOME_STATE:
-        enabled = cm.get_home_state_sync_enabled()
     else:
-        enabled = False
+        enabled = cm.get_home_state_sync_enabled()
 
     if not enabled:
         _LOGGER.warning("Services: refresh(%s) requested but the feature is off", fetch_type)
@@ -1059,7 +1188,6 @@ async def handle_set_away_config(entity: Any, call: ServiceCall) -> None:
 
 
 async def _set_away_on_zone(entity: Any, mode: Any, temperature: Any, comfort_level: Any) -> None:
-    """Configure away-mode behaviour for one zone."""
     hass, entity_id, _coord, zone_id = entity.hass, entity.entity_id, entity.coordinator, entity.zone_id
 
     should_block, reason = await _ratelimit.async_check_bootstrap_reserve(hass, coordinator=_coord)
@@ -1070,23 +1198,32 @@ async def _set_away_on_zone(entity: Any, mode: Any, temperature: Any, comfort_le
             translation_key="api_quota_critically_low",
         )
 
-    success = await run_service_call(
-        hass=hass,
-        coordinator=_coord,
-        zone_id=zone_id,
-        entity_type="climate",
-        api_coro=_coord.api_client.set_away_configuration(
-            zone_id,
-            mode,
-            temperature,
-            comfort_level,
-        ),
-        capture_source=None,
-        refresh_entity_id=entity_id,
-        reason="set_away_config",
-        stamp_write=False,
-        cancels_pending_write=False,
-    )
+    try:
+        success = await run_service_call(
+            hass=hass,
+            coordinator=_coord,
+            zone_id=zone_id,
+            entity_type="climate",
+            api_coro=_coord.api_client.set_away_configuration(
+                zone_id,
+                mode,
+                temperature,
+                comfort_level,
+            ),
+            capture_source=None,
+            refresh_entity_id=entity_id,
+            reason="set_away_config",
+            stamp_write=False,
+            cancels_pending_write=False,
+            raise_unknown=True,
+        )
+    except UnknownWriteOutcome:
+        _LOGGER.warning(
+            "Services: set_climate_away_configuration for %s, Tado did not answer, "
+            "the away configuration may or may not have been set",
+            entity_id,
+        )
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown") from None
     if not success:
         _LOGGER.warning(
             "Services: set_climate_away_configuration failed for "
@@ -1111,17 +1248,21 @@ async def handle_activate_open_window(entity: Any, call: ServiceCall) -> None:
             translation_key="api_quota_critically_low",
         )
 
-    success = await run_service_call(
-        hass=hass,
-        coordinator=_coord,
-        zone_id=zone_id,
-        entity_type="climate",
-        api_coro=_coord.api_client.activate_open_window(zone_id),
-        capture_source=None,
-        refresh_entity_id=entity_id,
-        reason="activate_open_window",
-        stamp_write=False,
-    )
+    try:
+        success = await run_service_call(
+            hass=hass,
+            coordinator=_coord,
+            zone_id=zone_id,
+            entity_type="climate",
+            api_coro=_coord.api_client.activate_open_window(zone_id),
+            capture_source=None,
+            refresh_entity_id=entity_id,
+            reason="activate_open_window",
+            stamp_write=False,
+            raise_unknown=True,
+        )
+    except UnknownWriteOutcome:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown") from None
     if success:
         _LOGGER.debug(
             "Services: activated open window for %s",
@@ -1152,17 +1293,26 @@ async def handle_deactivate_open_window(entity: Any, call: ServiceCall) -> None:
             translation_key="api_quota_critically_low",
         )
 
-    success = await run_service_call(
-        hass=hass,
-        coordinator=_coord,
-        zone_id=zone_id,
-        entity_type="climate",
-        api_coro=_coord.api_client.deactivate_open_window(zone_id),
-        capture_source=None,
-        refresh_entity_id=entity_id,
-        reason="deactivate_open_window",
-        stamp_write=False,
-    )
+    try:
+        success = await run_service_call(
+            hass=hass,
+            coordinator=_coord,
+            zone_id=zone_id,
+            entity_type="climate",
+            api_coro=_coord.api_client.deactivate_open_window(zone_id),
+            capture_source=None,
+            refresh_entity_id=entity_id,
+            reason="deactivate_open_window",
+            stamp_write=False,
+            raise_unknown=True,
+        )
+    except UnknownWriteOutcome:
+        _LOGGER.warning(
+            "Services: deactivate_climate_open_window for %s, Tado did not answer, "
+            "the open-window mode may or may not have been cleared",
+            entity_id,
+        )
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown") from None
     if success:
         _LOGGER.debug(
             "Services: deactivated open window for %s",
@@ -1184,7 +1334,6 @@ async def handle_deactivate_open_window(entity: Any, call: ServiceCall) -> None:
 def _resolve_open_window_timeout(
     coord: TadoDataUpdateCoordinator, zone_id: str, user_duration: int | None,
 ) -> int:
-    """Pick the open-window timeout: explicit user param > zone setting > integration default."""
     if user_duration is not None:
         return user_duration
     zones_info = coord.data.get("zones_info") or []
@@ -1201,7 +1350,6 @@ def _resolve_open_window_timeout(
 def _build_open_window_overlay(
     zone_type: str, timeout: int,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
-    """Build a frost-protection overlay for set_climate_open_window_mode (setting, termination, human duration)."""
     setting: dict[str, str | dict[str, float]] = (
         {"type": "AIR_CONDITIONING", "power": "OFF"}
         if zone_type == "AIR_CONDITIONING"
@@ -1234,37 +1382,30 @@ async def handle_set_open_window_mode(entity: Any, call: ServiceCall) -> None:
             translation_key="api_quota_critically_low",
         )
 
+    cancel_zone_tap(hass, _coord, zone_id)
+
     timeout = _resolve_open_window_timeout(_coord, zone_id, duration_seconds)
     setting, termination, duration_desc = _build_open_window_overlay(entity.zone_type, timeout)
 
-    success = await run_service_call(
-        hass=hass,
-        coordinator=_coord,
-        zone_id=zone_id,
-        entity_type=entity.entity_type,
-        api_coro=_coord.api_client.set_zone_overlay(zone_id, setting, termination),
-        capture_source="set_open_window_mode",
-        refresh_entity_id=entity_id,
-        reason="set_open_window_mode",
-        own_power_off=setting.get("power") == "OFF",
-    )
-    if success:
-        _LOGGER.info(
-            "Services: set open window mode on %s (%s, "
-            "%s°C frost protection)",
-            entity_id, duration_desc, OPEN_WINDOW_DEFAULT_TEMP,
+    api_coro = _coord.api_client.set_zone_overlay(zone_id, setting, termination)
+    if setting.get("power") == "OFF":
+        await api_call_with_rollback(
+            entity, api_coro,
+            hvac_mode=HVACMode.OFF, hvac_action=HVACAction.OFF, overlay_type="MANUAL",
+            reason="set_open_window_mode", capture_source="set_open_window_mode",
         )
     else:
-        _LOGGER.warning(
-            "Services: set_climate_open_window_mode failed for %s, "
-            "the cloud rejected the call, the zone remains in "
-            "its current state",
-            entity_id,
+        await api_call_with_rollback(
+            entity, api_coro,
+            hvac_mode=HVACMode.HEAT,
+            hvac_action=entity._calculate_hvac_action(target_temp=OPEN_WINDOW_DEFAULT_TEMP, hvac_mode=HVACMode.HEAT),
+            overlay_type="MANUAL", target_temp=OPEN_WINDOW_DEFAULT_TEMP,
+            reason="set_open_window_mode", capture_source="set_open_window_mode",
         )
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="cloud_write_failed",
-        )
+    _LOGGER.info(
+        "Services: set open window mode on %s (%s, %s°C frost protection)",
+        entity_id, duration_desc, OPEN_WINDOW_DEFAULT_TEMP,
+    )
 
 
 async def handle_get_temp_offset(entity: Any, call: ServiceCall) -> dict[str, Any]:
@@ -1314,7 +1455,6 @@ _FLOW_TEMPERATURE_KNOWN_KEYS = frozenset({
 
 
 def _mask_serials(value: Any, in_serial: bool = False) -> Any:
-    """Return `value` with everything under a key containing 'serial' shortened, keys included."""
     if isinstance(value, dict):
         return {
             (mask_serial(key) if in_serial and isinstance(key, str) else key): _mask_serials(
@@ -1330,7 +1470,6 @@ def _mask_serials(value: Any, in_serial: bool = False) -> Any:
 
 
 def _classify_flow_temperature_body(body: dict[str, Any] | None) -> tuple[str, str, dict[str, Any]]:
-    """Return (status, message, masked settings) for the flowTemperatureOptimization body."""
     if body is None:
         return "failed", "The request to Tado failed, see the Home Assistant log for details.", {}
     if not body:
@@ -1384,20 +1523,14 @@ async def handle_restore_previous_state(entity: Any, call: ServiceCall) -> None:
         entity.hass, entity.entity_id, entity.coordinator, entity.zone_id, entity.entity_type,
     )
 
-    # Peek without consuming: the captured state is only
-    # cleared after the cloud write succeeds, so a transient
-    # failure leaves the baseline intact for a retry.
+    # Peek without consuming: the captured state is cleared only after the cloud write succeeds, so a retry still has it.
     captured = await _coord.async_peek_state(zone_id, entity_type)
 
-    # Both resume branches below call delete_zone_overlay. If the zone is
-    # already on schedule (no active overlay), that cloud call is a no-op,
-    # so skip it to save quota.
+    # Resuming a zone already on schedule is skipped, because delete_zone_overlay would only spend quota.
     wants_resume = captured is None or captured.overlay_type is None
-    # Before the on-schedule skip: a pending debounced write must not re-create an overlay.
-    # Read before the cancel ends the entry: data from before the outage cannot show a change held since.
+    # The ledger is read before the cancel ends the entry, and the cancel comes before the on-schedule skip so a debounced write cannot re-create an overlay.
     owed_before = _coord.write_ledger.owes_change(zone_id) is True
-    if wants_resume:
-        cancel_zone_tap(hass, _coord, zone_id)
+    cancel_zone_tap(hass, _coord, zone_id)
     if wants_resume and ResumeGuard.should_skip_resume(_coord, zone_id, owed_before=owed_before):
         _LOGGER.debug(
             "Services: restore previous state, zone %s already on "
@@ -1407,84 +1540,57 @@ async def handle_restore_previous_state(entity: Any, call: ServiceCall) -> None:
 
     await _check_bootstrap_reserve(hass, [entity_id], cost=1)
 
-    if captured is None:
-        api_success = await run_service_call(
-            hass=hass,
-            coordinator=_coord,
-            zone_id=zone_id,
-            entity_type=entity_type,
-            api_coro=_coord.api_client.delete_zone_overlay(zone_id),
-            capture_source=None,
-            refresh_entity_id=entity_id,
-            reason="restore_previous_state",
-            own_power_off=False,
-        )
-        if api_success:
-            _LOGGER.info(
-                "Services: restore previous state, no baseline "
-                "for %s, resumed schedule instead",
-                entity_id,
+    if captured is None or captured.overlay_type is None:
+        if entity_type == "water_heater":
+            await api_call_with_rollback_wh(
+                entity, _coord.api_client.delete_zone_overlay(zone_id),
+                operation="auto", overlay_type=None, reason="restore_previous_state",
             )
-    elif captured.overlay_type is None:
-        api_success = await run_service_call(
-            hass=hass,
-            coordinator=_coord,
-            zone_id=zone_id,
-            entity_type=entity_type,
-            api_coro=_coord.api_client.delete_zone_overlay(zone_id),
-            capture_source=None,
-            refresh_entity_id=entity_id,
-            reason="restore_previous_state",
-            own_power_off=False,
-        )
-        if api_success:
-            _LOGGER.info(
-                "Services: restore previous state, restored "
-                "schedule for %s",
-                entity_id,
+        else:
+            await api_call_with_rollback(
+                entity, _coord.api_client.delete_zone_overlay(zone_id),
+                hvac_mode=HVACMode.AUTO, hvac_action=HVACAction.IDLE, overlay_type=None, reason="restore_previous_state",
             )
+        if captured is None:
+            _LOGGER.info("Services: restore previous state, no baseline for %s, resumed schedule instead", entity_id)
+        else:
+            _LOGGER.info("Services: restore previous state, restored schedule for %s", entity_id)
     else:
         setting, termination = _build_setting_from_captured(captured)
-        api_success = await run_service_call(
-            hass=hass,
-            coordinator=_coord,
-            zone_id=zone_id,
-            entity_type=entity_type,
-            api_coro=_coord.api_client.set_zone_overlay(zone_id, setting, termination),
-            capture_source=None,
-            refresh_entity_id=entity_id,
-            reason="restore_previous_state",
-            own_power_off=setting.get("power") == "OFF",
-        )
-        if api_success:
-            degrees = "" if captured.temperature is None else f", {captured.temperature}°C"
-            _LOGGER.info(
-                "Services: restore previous state, restored overlay for %s (type %s%s)",
-                entity_id,
-                captured.overlay_type,
-                degrees,
+        api_coro = _coord.api_client.set_zone_overlay(zone_id, setting, termination)
+        power_off = setting.get("power") == "OFF"
+        if entity_type == "water_heater":
+            await api_call_with_rollback_wh(
+                entity, api_coro,
+                operation="off" if power_off else "heat", overlay_type="MANUAL",
+                target_temp=captured.temperature, reason="restore_previous_state",
             )
+        else:
+            if power_off:
+                hvac_mode, hvac_action = HVACMode.OFF, HVACAction.OFF
+            elif entity_type == "climate_ac":
+                hvac_mode = TADO_TO_HA_HVAC_MODE.get(captured.hvac_mode or "", HVACMode.COOL)
+                hvac_action = entity._calculate_hvac_action(hvac_mode=hvac_mode)
+            else:
+                hvac_mode = HVACMode.HEAT
+                hvac_action = entity._calculate_hvac_action(target_temp=captured.temperature, hvac_mode=hvac_mode)
+            await api_call_with_rollback(
+                entity, api_coro,
+                hvac_mode=hvac_mode, hvac_action=hvac_action, overlay_type="MANUAL",
+                target_temp=captured.temperature, reason="restore_previous_state",
+            )
+        degrees = "" if captured.temperature is None else f", {captured.temperature}°C"
+        _LOGGER.info(
+            "Services: restore previous state, restored overlay for %s (type %s%s)",
+            entity_id, captured.overlay_type, degrees,
+        )
 
-    if api_success:
-        if captured is not None:
-            await _coord.async_clear_captured_state(zone_id, entity_type)
-        await async_trigger_immediate_refresh(hass, entity_id, "restore_previous_state")
-    else:
-        _LOGGER.warning(
-            "Services: restore previous state failed for %s, "
-            "the cloud rejected the call, captured baseline "
-            "preserved so the user can retry",
-            entity_id,
-        )
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key="state_restore_failed",
-            translation_placeholders={"entity_id": entity_id},
-        )
+    if captured is not None:
+        await _coord.async_clear_captured_state(zone_id, entity_type)
+    await async_trigger_immediate_refresh(hass, entity_id, "restore_previous_state")
 
 
 async def _async_register_services(hass: HomeAssistant) -> None:
-    """Register every Tado CE service handler with HA's service registry."""
     if hass.services.has_service(DOMAIN, SERVICE_SET_CLIMATE_TIMER):
         _LOGGER.debug(
             "Services: registration already complete, skipping",
@@ -1564,6 +1670,31 @@ async def _async_register_services(hass: HomeAssistant) -> None:
                 vol.Required("timetable"): vol.In(["one_day", "three_day", "seven_day"]),
             },
         ),
+    )
+
+    async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        SERVICE_GET_CLIMATE_SCHEDULE,
+        entity_domain="climate",
+        func=handle_get_climate_schedule,
+        schema=cv.make_entity_service_schema({}),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        SERVICE_SET_CLIMATE_SCHEDULE_BLOCKS,
+        entity_domain="climate",
+        func=handle_set_schedule_blocks,
+        schema=cv.make_entity_service_schema(
+            {
+                vol.Required("day_type"): vol.All(cv.string, vol.Upper, vol.In(sorted({d for days in DAY_TYPES.values() for d in days}))),
+                vol.Required("blocks"): vol.All(list, [dict]),
+            },
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
     hass.services.async_register(

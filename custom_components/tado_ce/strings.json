@@ -26,6 +26,14 @@
           }
         }
       },
+      "early_start_active": {
+        "name": "Early Start Active",
+        "state_attributes": {
+          "end": {
+            "name": "End"
+          }
+        }
+      },
       "preheat_now": {
         "name": "Preheat Now",
         "state_attributes": {
@@ -134,6 +142,9 @@
       },
       "refresh_schedule": {
         "name": "Refresh Schedule"
+      },
+      "resume_schedule": {
+        "name": "Resume Schedule"
       },
       "boost": {
         "name": "Boost"
@@ -1225,10 +1236,6 @@
       "name": "Set Climate Temperature Offset",
       "description": "Set the temperature offset (calibration) for a Tado climate device. Compatible with the built-in Tado integration.",
       "fields": {
-        "entity_id": {
-          "name": "Entity",
-          "description": "The climate entity to set offset for."
-        },
         "offset": {
           "name": "Offset",
           "description": "Temperature offset in Celsius (-9.9 to +10)."
@@ -1273,10 +1280,6 @@
       "name": "Set Climate Away Configuration",
       "description": "Configure what temperature to use when everyone is away from home.",
       "fields": {
-        "entity_id": {
-          "name": "Entity",
-          "description": "The climate entity to configure away settings for."
-        },
         "mode": {
           "name": "Mode",
           "description": "Away mode - 'auto' for Tado's smart adjustment, 'manual' for fixed temperature, 'off' to turn off heating."
@@ -1293,13 +1296,7 @@
     },
     "get_climate_temperature_offset": {
       "name": "Get Climate Temperature Offset",
-      "description": "Fetch the current temperature offset (calibration) for a Tado climate device. Returns the offset value for use in automations.",
-      "fields": {
-        "entity_id": {
-          "name": "Entity",
-          "description": "The climate entity to get offset for."
-        }
-      }
+      "description": "Fetch the current temperature offset (calibration) for a Tado climate device. Returns the offset value for use in automations."
     },
     "get_flow_temperature_settings": {
       "name": "Read Flow Temperature Setting",
@@ -1327,13 +1324,27 @@
       "name": "Set Climate Active Timetable",
       "description": "Switch which timetable (1 day, 3 day or 7 day) a heating or AC zone follows. The zone's schedule is reloaded from Tado afterwards if it was already loaded.",
       "fields": {
-        "entity_id": {
-          "name": "Entity",
-          "description": "The climate entities whose timetable to switch."
-        },
         "timetable": {
           "name": "Timetable",
           "description": "The timetable to make active."
+        }
+      }
+    },
+    "get_climate_schedule": {
+      "name": "Get Climate Schedule",
+      "description": "Return the schedule of a heating zone as Tado CE has it stored. The response holds the timetable type, the blocks of each day type and the days that could not be loaded. This makes no call to Tado, so press Refresh Schedule first if the schedule changed in the Tado app."
+    },
+    "set_climate_schedule_blocks": {
+      "name": "Set Climate Schedule Blocks",
+      "description": "Replace the blocks of one day type in the active timetable of a heating zone. The blocks must cover the whole day, start at 00:00 and end at 00:00, with times on a 15 minute grid. A temperature is a number in steps of 0.5 within the zone's minimum and maximum, or off. The schedule is reloaded from Tado afterwards and returned as the response. Heating zones only.",
+      "fields": {
+        "day_type": {
+          "name": "Day type",
+          "description": "The day type to replace. It must belong to the active timetable of the zone, which is Monday to Sunday for a 1 day timetable, Monday to Friday, Saturday or Sunday for a 3 day timetable, or one weekday for a 7 day timetable."
+        },
+        "blocks": {
+          "name": "Blocks",
+          "description": "The blocks of the day in order. Each block has a start and an end as HH:MM, a temperature in degrees or the text off, and optionally geolocation_override set to true or false."
         }
       }
     },
@@ -1351,6 +1362,19 @@
     }
   },
   "selector": {
+    "schedule_day_type": {
+      "options": {
+        "monday_to_sunday": "Monday to Sunday",
+        "monday_to_friday": "Monday to Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday",
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday"
+      }
+    },
     "active_timetable": {
       "options": {
         "one_day": "1 day",
@@ -1442,12 +1466,6 @@
     }
   },
   "exceptions": {
-    "no_matching_zones": {
-      "message": "No Tado CE zone matches the target for this service ({domains}). Pick at least one Tado CE zone."
-    },
-    "zone_not_available": {
-      "message": "{entity_id} is not available as a Tado CE zone right now. It may be disabled or still loading."
-    },
     "entity_not_found": {
       "message": "Entity {entity_id} not found in entity registry"
     },
@@ -1478,20 +1496,74 @@
     "water_heater_not_found": {
       "message": "Water heater entity not found: {entity_id}"
     },
+    "water_heater_unavailable": {
+      "message": "Water heater {entity_id} is unavailable right now, so the timer was not set."
+    },
     "timer_set_failed": {
       "message": "Failed to set {duration}min timer for {zone_name}: {error}"
     },
     "offset_write_failed": {
-      "message": "Could not set temperature offset for {entity_id}: all {device_count} device(s) failed to accept the write. Check that the devices are online and try again."
+      "message": "Could not set temperature offset for {entity_id}: not every one of its {device_count} device(s) accepted the write, so the offset is unchanged in Tado CE. Check that the devices are online and try again."
     },
     "timer_set_all_zones_failed": {
       "message": "Timer could not be set. Reason: {reasons}"
     },
-    "state_restore_failed": {
-      "message": "State Restore failed for {entity_id}. The cloud rejected the call. The captured state was kept so you can try again."
+    "schedule_not_cached": {
+      "message": "Tado CE has no schedule stored for {entity_id}. Press Refresh Schedule and try again."
     },
-    "resume_schedule_failed": {
-      "message": "Resume Schedule failed for {entity_id}. The cloud rejected the call. Please try again."
+    "schedule_write_heating_only": {
+      "message": "Set Climate Schedule Blocks works on heating zones only, and {entity_id} is not one."
+    },
+    "set_schedule_blocks_failed": {
+      "message": "Set Climate Schedule Blocks failed for {entity_id}. The schedule is unchanged. Please try again."
+    },
+    "cloud_write_unknown_reading": {
+      "message": "Tado did not answer in time, so the reading may or may not have been saved. Check the reading in the Tado app before you submit it again."
+    },
+    "cloud_write_unknown": {
+      "message": "Tado did not answer in time, so Tado CE cannot tell whether the change was saved. Check the value in the Tado app before you try again."
+    },
+    "schedule_day_type_not_in_timetable": {
+      "message": "The active timetable of {entity_id} is {timetable}, which has the day types {day_types}. {day_type} is not one of them."
+    },
+    "schedule_blocks_empty": {
+      "message": "Give at least one block for {entity_id}."
+    },
+    "schedule_block_unknown_key": {
+      "message": "Block {block} for {entity_id} has a key that is not allowed, {key}. Use start, end, temperature and geolocation_override only."
+    },
+    "schedule_block_field_missing": {
+      "message": "Block {block} for {entity_id} has no {field}."
+    },
+    "schedule_time_invalid": {
+      "message": "Block {block} for {entity_id} has {value} as its {field}. Use the form HH:MM, for example 07:30."
+    },
+    "schedule_time_off_grid": {
+      "message": "Block {block} for {entity_id} has {value} as its {field}. Times must be on a 15 minute grid, so 00, 15, 30 or 45 minutes past the hour."
+    },
+    "schedule_first_block_start": {
+      "message": "The first block for {entity_id} starts at {value}. It must start at 00:00."
+    },
+    "schedule_last_block_end": {
+      "message": "The last block for {entity_id} ends at {value}. It must end at 00:00."
+    },
+    "schedule_block_end_not_after_start": {
+      "message": "Block {block} for {entity_id} runs from {start} to {end}. A block must end after it starts, and only the last block may end at 00:00."
+    },
+    "schedule_blocks_not_contiguous": {
+      "message": "Block {block} for {entity_id} starts at {start}, which is not where the block before it ends. The blocks must follow each other with no gap and no overlap."
+    },
+    "schedule_temperature_invalid": {
+      "message": "Block {block} for {entity_id} has {value} as its temperature. Use a number or the text off."
+    },
+    "schedule_temperature_step": {
+      "message": "Block {block} for {entity_id} has {value} as its temperature. Use steps of 0.5 degrees."
+    },
+    "schedule_temperature_out_of_range": {
+      "message": "Block {block} for {entity_id} has {value} as its temperature. The zone accepts {minimum} to {maximum} degrees."
+    },
+    "schedule_geolocation_invalid": {
+      "message": "Block {block} for {entity_id} has a geolocation_override that is not true or false."
     },
     "set_active_timetable_failed": {
       "message": "Set Climate Active Timetable failed for {entity_id}. The cloud did not confirm the new timetable, so the zone keeps its current one. Please try again."
@@ -1500,7 +1572,7 @@
       "message": "No heating or AC zones found in this Tado home, so there is nothing to turn off."
     },
     "turn_off_all_zones_failed": {
-      "message": "Failed to turn off any zone. Tado's cloud rejected every call this cycle. Reasons: {reasons}. Check the integration's API quota or try again."
+      "message": "Failed to turn off any zone. Tado's cloud refused or did not answer every call this cycle. Reasons: {reasons}. Check the integration's API quota or try again."
     },
     "auth_required": {
       "message": "Tado authentication required. Please re-authenticate the integration."
@@ -1624,8 +1696,11 @@
         }
       },
       "authorize": {
-        "title": "Authorize Tado",
-        "description": "**Step 1:** Click the link below to open Tado login:\n\n**[Click here to authorize]({url})**\n\n**Step 2:** Log in to your Tado account and authorize the connection.\n\n**Step 3:** After you see \"Successfully connected\" on Tado's website, click Submit below."
+        "title": "Authorize Tado"
+      },
+      "authorize_failed": {
+        "title": "Tado sign-in not finished",
+        "description": "Tado did not confirm the sign-in. Select Submit to try again."
       },
       "select_home": {
         "title": "Select Home",
@@ -1642,16 +1717,14 @@
         "description": "Your Tado authentication has expired. Click Submit to start re-authentication."
       },
       "reauth_authorize": {
-        "title": "Authorize Tado",
-        "description": "**Step 1:** Click the link below to open Tado login:\n\n**[Click here to authorize]({url})**\n\n**Step 2:** Log in to your Tado account and authorize the connection.\n\n**Step 3:** After you see \"Successfully connected\" on Tado's website, click Submit below."
+        "title": "Authorize Tado"
       },
       "reconfigure": {
         "title": "Re-authenticate Tado CE",
         "description": "Click Submit to start re-authentication. This will refresh your Tado credentials without removing the integration."
       },
       "reconfigure_authorize": {
-        "title": "Authorize Tado",
-        "description": "**Step 1:** Click the link below to open Tado login:\n\n**[Click here to authorize]({url})**\n\n**Step 2:** Log in to your Tado account and authorize the connection.\n\n**Step 3:** After you see \"Successfully connected\" on Tado's website, click Submit below."
+        "title": "Authorize Tado"
       },
       "reconfigure_select_home": {
         "title": "Select Home",
@@ -1660,6 +1733,9 @@
           "home": "Home"
         }
       }
+    },
+    "progress": {
+      "wait_for_tado": "**[Click here to sign in to Tado]({url})**\n\nLog in to your Tado account and approve the connection. This page carries on by itself once Tado confirms, so there is nothing to press here."
     },
     "abort": {
       "already_configured": "This Tado home is already set up in Tado CE.",
@@ -1672,7 +1748,6 @@
     "error": {
       "cannot_connect": "Failed to connect to Tado. Please check your internet connection.",
       "invalid_token": "Invalid or expired refresh token. Please check the token and try again.",
-      "auth_pending": "Authorization not yet complete. Please authorize on Tado's website first, then click Submit again.",
       "authorization_failed": "Authorization failed. Please try again from the beginning.",
       "rate_limited": "Tado's servers are temporarily limiting requests. Please wait a few minutes and try again."
     }
@@ -1709,7 +1784,7 @@
               "weather_enabled": "Outside temperature and solar intensity from Tado. About 1 API call each refresh. Refresh interval configurable in Advanced Settings → Polling, Delays & Defaults.",
               "mobile_devices_enabled": "Track each phone's location for per-device presence. Locations refresh about once an hour (every 4 hours on the free Tado quota). For faster updates, turn this on, save, then enable Frequent Mobile Sync in Advanced Settings → Polling, Delays & Defaults.",
               "schedule_calendar_enabled": "See your Tado heating schedules as calendar entries in HA",
-              "offset_enabled": "Show the temperature calibration offset from the Tado app on climate entities. Costs 1 API call per heating or AC zone on every full sync (about hourly), plus one zone re-read at most every 30 minutes.",
+              "offset_enabled": "Show the temperature calibration offset from the Tado app on climate entities. Costs 1 API call per heating room after setup or a restart and once a day after local midnight, plus one room re-read at most every 30 minutes (not on the 100 call plan).",
               "heating_circuit_enabled": "Assign each heating zone to a boiler circuit, or to none so its valves still open for residual heat without firing the boiler. Needs a bridge with boiler circuits. Refreshes on the normal sync cadence, not instantly."
             }
           },
@@ -1782,7 +1857,7 @@
             "data_description": {
               "use_outdoor_temp_entity": "Turn off to stop using your own outdoor sensor. Saving clears the chosen entity. Mold risk then falls back to the room temperature, and Weather Compensation uses Tado's weather data if Weather Data is on.",
               "outdoor_temp_entity": "Sensor providing outdoor temperature (e.g., weather.home or a local sensor)",
-              "boiler_flow_temp_entity": "Your own boiler flow-temperature sensor (for example ebusd, OpenTherm Gateway or myVaillant), used when Tado doesn't report a flow temperature. Feeds the Boiler Flow Temperature sensor and the boiler flow alert. It doesn't drive Weather Compensation, which needs the Internet Bridge."
+              "boiler_flow_temp_entity": "Your own boiler flow-temperature sensor (for example ebusd, OpenTherm Gateway or myVaillant), used when Tado doesn't report a flow temperature. Feeds the Boiler Flow Temp sensor and the boiler flow alert. It doesn't drive Weather Compensation, which needs the Internet Bridge."
             }
           },
           "comfort_safety": {
@@ -1977,6 +2052,7 @@
               "external_temp_sensor": "External Temperature Sensor",
               "use_external_humidity": "Override Tado's Humidity Sensor",
               "external_humidity_sensor": "External Humidity Sensor",
+              "zone_sensors_follow_external": "Show External Readings in Zone Sensors",
               "svc_mode": "Smart Valve Control Mode",
               "svc_offset_min_change": "Offset Sync Minimum Change"
             },
@@ -1985,6 +2061,7 @@
               "external_temp_sensor": "The sensor to use instead of Tado's built-in temperature reading. Turn the toggle above on to use it.",
               "use_external_humidity": "Turn on to use your own humidity sensor instead of Tado's built-in one. Turning it off and saving removes the chosen sensor, so you'll need to pick it again.",
               "external_humidity_sensor": "The sensor to use instead of Tado's built-in humidity reading. Turn the toggle above on to use it.",
+              "zone_sensors_follow_external": "Turn on to make this zone's temperature and humidity sensors show the external sensors above, as the climate card does. Their data_source attribute then says external. Smart Valve Control, Offset Sync and the other sensors of this zone keep using the thermostat's own readings.",
               "svc_mode": "Use your external sensor to improve TRV accuracy. This appears once an external temperature sensor is saved for this zone. Offset Sync (recommended) quietly corrects the TRV's temperature reading, and pauses outside the daytime hours set in Advanced Settings. It works alongside Tado, with better TRV battery life. Valve Target directly overrides the TRV setpoint. It is more aggressive, so use it only when Offset Sync isn't enough.",
               "svc_offset_min_change": "Offset Sync only writes a new offset to the thermostat when it would change by at least this much (0.5–3.0°C, default 0.5). Higher values mean fewer writes and better battery life, but the temperature in the Tado app is less exact. Appears after you save with Offset Sync selected."
             }
@@ -2014,7 +2091,7 @@
               "min_temp": "Minimum allowed target temperature (5-25°C)",
               "max_temp": "Maximum allowed target temperature (15-30°C)",
               "surface_temp_offset": "Correction added to Tado CE's estimate of this zone's wall surface temperature for mold risk (-5 to +5°C). If your walls feel colder than estimated, use a negative value.",
-              "display_temp_source": "Where this zone's room temperature, target and on/off state come from when HomeKit is connected. Automatic uses HomeKit while its value is fresh and the Tado cloud otherwise. HomeKit prefers the local value but still falls back. Cloud always uses Tado's value. An external temperature sensor for this zone overrides the room temperature."
+              "display_temp_source": "Where this zone's room temperature, target and on/off state come from when HomeKit is connected. Automatic uses HomeKit while its value is fresh and the Tado cloud otherwise. HomeKit prefers the local value but still falls back. Cloud always uses Tado's value. An external temperature sensor for this zone overrides the room temperature on the climate card, and on the zone's temperature sensor when Show External Readings in Zone Sensors is on."
             }
           }
         }

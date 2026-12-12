@@ -17,16 +17,9 @@ if TYPE_CHECKING:
     from .bridge_api import TadoBridgeApiClient
     from .config_manager import ConfigurationManager
 
-# Minimum seconds between Bridge API adjustments (10 min)
 _MIN_HOLD_SECONDS: float = 600.0
 
-# Grace period for missing outdoor temp: use last known value (30 min)
 _OUTDOOR_TEMP_GRACE_SECONDS: float = 1800.0
-
-
-# ---------------------------------------------------------------------------
-# Data classes
-# ---------------------------------------------------------------------------
 
 
 @dataclass
@@ -74,12 +67,7 @@ class WeatherCompensationState:
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> WeatherCompensationState:
-        """Restore state from a persisted dict.
-
-        Fields that depend on ``time.monotonic()`` (adjustment time,
-        reading time) are intentionally NOT restored because monotonic
-        timestamps are meaningless across restarts.
-        """
+        """Restore state from a persisted dict, leaving out the monotonic-clock fields, which mean nothing after a restart."""
         state = cls()
         if isinstance(data.get("ema_outdoor_temp"), (int, float)):
             state.ema_outdoor_temp = float(data["ema_outdoor_temp"])  # type: ignore[arg-type]
@@ -113,27 +101,13 @@ class WeatherCompensationResult:
     curve_k: float
 
 
-# ---------------------------------------------------------------------------
-# Pure calculation functions
-# ---------------------------------------------------------------------------
-
-
 def calculate_auto_slope(
     max_flow_temp: float,
     min_flow_temp: float,
     shutoff_temp: float,
     design_outdoor_temp: float,
 ) -> float:
-    """Calculate slope so the curve spans exactly min→max over the outdoor range.
-
-    Formula: (max_flow - min_flow) / (shutoff_temp - design_outdoor_temp)
-
-    This ensures flow temperature reaches *min_flow_temp* precisely at
-    *shutoff_temp* without premature clamping.
-
-    Returns the preset's default slope (1.5) as a safe fallback when the
-    outdoor range is zero or negative (misconfiguration guard).
-    """
+    """Return the slope that spans max to min flow over the outdoor range, or 1.5 when that range is zero or negative."""
     outdoor_range = shutoff_temp - design_outdoor_temp
     if outdoor_range <= 0:
         return 1.5
@@ -144,12 +118,7 @@ def calculate_base_flow_temp(
     outdoor_temp: float,
     config: WeatherCompensationConfig,
 ) -> float:
-    """Calculate base flow temperature from the linear heating curve.
-
-    Formula: max_flow - slope * (outdoor_temp - design_outdoor_temp)
-
-    Ensures monotonicity and design-point accuracy.
-    """
+    """Return the linear-curve flow temperature, max_flow - slope * (outdoor_temp - design_outdoor_temp)."""
     return config.max_flow_temp - config.slope * (
         outdoor_temp - config.design_outdoor_temp
     )
@@ -183,19 +152,12 @@ def calculate_room_offset(
     target_temp: float,
     compensation_factor: float,
 ) -> float:
-    """Calculate room compensation offset.
-
-    Positive when rooms are cold (boost), negative when warm (reduce).
-    Symmetric: factor × (target − indoor).
-    """
+    """Return compensation_factor * (target_temp - indoor_temp), positive when the rooms are cold."""
     return compensation_factor * (target_temp - indoor_temp)
 
 
 def snap_to_step(value: float, step: float = 0.5) -> float:
-    """Snap a value to the nearest step increment.
-
-    Result is always a multiple of *step*.
-    """
+    """Snap a value to the nearest multiple of `step`."""
     return round(value / step) * step
 
 
@@ -204,11 +166,7 @@ def clamp_flow_temp(
     min_flow: float,
     max_flow: float,
 ) -> float:
-    """Clamp flow temperature to user range AND Bridge API hard limits.
-
-    Bounds-checked: result always in
-    [max(min_flow, 30.0), min(max_flow, 80.0)].
-    """
+    """Clamp a flow temperature to the user range and to the Bridge API limits MIN_FLOW_TEMP and MAX_FLOW_TEMP."""
     effective_min = max(min_flow, MIN_FLOW_TEMP)
     effective_max = min(max_flow, MAX_FLOW_TEMP)
     return max(effective_min, min(value, effective_max))
@@ -220,12 +178,7 @@ def update_ema(
     window_minutes: int,
     poll_interval_minutes: float,
 ) -> float:
-    """Update exponential moving average.
-
-    Alpha = 2 / (N + 1) where N = window_minutes / poll_interval_minutes.
-    First call (current is None) seeds with *new_value*.
-    Converges to constant input.
-    """
+    """Return the exponential moving average with alpha 2 / (N + 1) for N = window over poll interval, seeded with `new_value` when `current` is None."""
     if current is None:
         return new_value
     n = max(window_minutes / poll_interval_minutes, 1.0)
@@ -238,12 +191,7 @@ def update_rolling_avg(
     new_value: float,
     max_size: int,
 ) -> float:
-    """Update rolling (simple moving) average.
-
-    Appends *new_value*, trims oldest when buffer exceeds *max_size*.
-    Returns the mean of the buffer.
-    Full buffer of identical values → exact match.
-    """
+    """Append `new_value`, trim the oldest entries beyond a positive `max_size`, and return the mean of the buffer."""
     buffer.append(new_value)
     if max_size > 0 and len(buffer) > max_size:
         del buffer[: len(buffer) - max_size]
@@ -256,10 +204,7 @@ def smooth_outdoor_temp(
     raw_temp: float,
     poll_interval_minutes: float,
 ) -> float:
-    """Dispatch to the configured smoothing method.
-
-    Updates *state* in-place and returns the smoothed temperature.
-    """
+    """Smooth the raw outdoor temperature with the configured method, updating `state` in place."""
     method = config.smoothing_method
 
     if method == "ema":
@@ -273,7 +218,7 @@ def smooth_outdoor_temp(
         return smoothed
 
     if method == "rolling_average":
-        # WHY: the poll interval swings between day and night, so the size follows the current one.
+        # The poll interval swings between day and night, so the buffer size follows the current one.
         if poll_interval_minutes > 0:
             state.rolling_buffer_max_size = max(
                 int(config.smoothing_window_minutes / poll_interval_minutes), 1,
@@ -284,7 +229,6 @@ def smooth_outdoor_temp(
             state.rolling_buffer_max_size,
         )
 
-    # "none": passthrough
     return raw_temp
 
 
@@ -297,11 +241,7 @@ def evaluate(
     now_mono: float,
     poll_interval_minutes: float,
 ) -> WeatherCompensationResult:
-    """Run one weather-compensation evaluation cycle and return the result.
-
-    Mutates `state` in place. Caller wraps the call in try/except so an
-    exception here can't break the wider coordinator update.
-    """
+    """Run one weather-compensation evaluation cycle, mutating `state` in place, and return the result."""
     base = WeatherCompensationResult(
         target_flow_temp=None,
         should_send=False,
@@ -316,10 +256,8 @@ def evaluate(
         curve_k=config.curve_k,
     )
 
-    # --- Step 1: outdoor temp availability ---
     used_fallback = False
     if outdoor_temp_raw is None:
-        # Grace period: use last known smoothed value if available and fresh
         if (
             state.ema_outdoor_temp is not None
             and state.last_outdoor_reading_time > 0
@@ -328,7 +266,7 @@ def evaluate(
             outdoor_temp_raw = state.ema_outdoor_temp
             used_fallback = True
         elif state.ema_outdoor_temp is not None and state.last_outdoor_reading_time == 0.0:
-            # First poll after restart: the grace starts here, once
+            # The first poll after a restart starts the grace period here, once.
             outdoor_temp_raw = state.ema_outdoor_temp
             state.last_outdoor_reading_time = now_mono
             used_fallback = True
@@ -337,16 +275,14 @@ def evaluate(
             base.status = "paused"
             return base
 
-    # --- Step 2: record the raw reading (a fallback is not a reading) ---
+    # A fallback value is not a reading, so it does not refresh the reading time.
     if not used_fallback:
         state.last_raw_outdoor_temp = outdoor_temp_raw
         state.last_outdoor_reading_time = now_mono
 
-    # --- Step 3: smooth outdoor temp ---
     smoothed = smooth_outdoor_temp(config, state, outdoor_temp_raw, poll_interval_minutes)
     base.smoothed_outdoor_temp = smoothed
 
-    # --- Step 4: shutoff check ---
     step = config.step_size
     if smoothed >= config.shutoff_temp:
         target = clamp_flow_temp(
@@ -355,7 +291,6 @@ def evaluate(
             config.max_flow_temp,
         )
     else:
-        # --- Step 5: heating curve + room compensation ---
         if config.curve_shape == "exponential":
             flow = calculate_exponential_flow_temp(smoothed, config)
         else:
@@ -382,37 +317,26 @@ def evaluate(
     base.status = "active"
     state.status = "active"
 
-    # --- Step 6: hold time check ---
     if (
         state.last_adjustment_time > 0
         and (now_mono - state.last_adjustment_time) < _MIN_HOLD_SECONDS
     ):
         return base
 
-    # --- Step 7: idempotency check with hysteresis ---
-    # Use <= so that a difference exactly equal to hysteresis does NOT
-    # trigger a send.  This prevents boundary oscillation when step_size
-    # equals hysteresis (both default to 1.0 °C).
+    # A difference exactly equal to the hysteresis does not send, which stops boundary oscillation when step_size equals hysteresis.
     if (
         state.last_sent_flow_temp is not None
         and abs(target - state.last_sent_flow_temp) <= config.hysteresis
     ):
         return base
 
-    # --- Should send ---
     base.should_send = True
     state.last_sent_flow_temp = target
     state.last_adjustment_time = now_mono
     return base
 
 
-# ---------------------------------------------------------------------------
-# Coordinator-level orchestration
-# ---------------------------------------------------------------------------
-
-
 def _build_wc_config(cm: ConfigurationManager) -> WeatherCompensationConfig:
-    """Build WeatherCompensationConfig from config manager options."""
     preset = cm.get_wc_heating_system_preset()
     max_flow = cm.get_wc_max_flow_temp()
     min_flow = cm.get_wc_min_flow_temp()
@@ -452,7 +376,6 @@ def _resolve_outdoor_temp(
     cm: ConfigurationManager,
     weather_data: dict[str, Any] | None,
 ) -> float | None:
-    """Resolve outdoor temperature from external sensor or weather data."""
     from .sensor_helpers import get_outdoor_temperature
 
     outdoor_entity = cm.get_outdoor_temp_entity()
@@ -473,7 +396,6 @@ def _resolve_outdoor_temp(
 def _resolve_indoor_temps(
     zone_data: dict[str, Any] | None,
 ) -> tuple[float | None, float | None]:
-    """Resolve average indoor temp and target temp from actively heating zones."""
     if not zone_data:
         return None, None
     zone_states = zone_data.get("zoneStates") or {}
@@ -515,22 +437,13 @@ async def async_run_wc_cycle(
     zone_data: dict[str, Any] | None,
     update_interval: timedelta | None,
 ) -> dict[str, Any] | None:
-    """Run one weather-compensation cycle, sending flow temp to the bridge if needed.
-
-    Returns a dict for `coordinator.data["weather_compensation"]`, or
-    None when the feature is disabled or evaluation failed.
-    """
+    """Run one weather-compensation cycle, sending the target flow temperature to the bridge when due, and return the result as a dict."""
     import logging
     import time
 
     _LOGGER = logging.getLogger(__name__)
 
-    # No catch-all here: WC isolation (a failed cycle must not break the
-    # main poll) is the coordinator caller's responsibility, see
-    # TadoDataUpdateCoordinator._async_run_weather_compensation. Keeping
-    # this cycle free of a broad except means a bridge failure stays
-    # isolated (handled below) while a programmer bug propagates instead
-    # of being silently downgraded to a debug log.
+    # No catch-all here: the coordinator caller isolates a failed cycle, so a bridge error is handled below and a programmer bug propagates.
     config = _build_wc_config(config_manager)
     outdoor_temp = _resolve_outdoor_temp(hass, config_manager, weather_data)
 
@@ -570,11 +483,14 @@ async def async_run_wc_cycle(
                 "Weather Compensation: bridge call failed, will "
                 "retry on the next cycle",
             )
-            # Reset send-state so the next cycle re-sends instead
-            # of skipping due to idempotency check.
+            # Clearing the send state makes the next cycle re-send instead of skipping on the hysteresis check.
             wc_state.last_sent_flow_temp = None
             wc_state.last_adjustment_time = 0.0
 
+    return _result_to_dict(result)
+
+
+def _result_to_dict(result: WeatherCompensationResult) -> dict[str, Any]:
     return {
         "target_flow_temp": result.target_flow_temp,
         "status": result.status,

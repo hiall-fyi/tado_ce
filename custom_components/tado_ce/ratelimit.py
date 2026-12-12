@@ -1,14 +1,4 @@
-"""Tado CE rate-limit management: bootstrap reserve, manual-action gating, reset detection.
-
-Three roles: clamp the polling-retry interval to safe bounds when
-the cloud says "back off" (`_sanitize_retry_after`), gate manual
-user actions when remaining quota would otherwise prevent
-auto-recovery after the next reset
-(`should_block_manual_action` / `async_check_bootstrap_reserve`),
-and detect the actual reset time from the API-usage sensor's HA
-history so the integration can self-correct without waiting for the
-cloud's reset header (`async_detect_reset_from_history`).
-"""
+"""Tado CE rate-limit management: bootstrap reserve, manual-action gating and reset detection."""
 
 from __future__ import annotations
 
@@ -38,29 +28,19 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _sanitize_retry_after(value: float | None) -> int:
-    """Clamp a retry-after value to the safe `[_RATE_LIMIT_MIN_S, _RATE_LIMIT_MAX_S]` range.
-
-    `None` or non-positive values fall back to the default.
-    """
     if value is None or value <= 0:
         return _RATE_LIMIT_DEFAULT_S
     return int(min(max(value, _RATE_LIMIT_MIN_S), _RATE_LIMIT_MAX_S))
 
 
 def calculate_seconds_until_reset(last_reset_utc: str | None) -> int | None:
-    """Return seconds until the next API reset based on the last reset timestamp.
-
-    Adds 24 hours, then rolls forward until the next reset is in the
-    future, which means stale snapshots (e.g. after a long
-    integration outage) still produce a sensible deadline. Returns
-    None when the input is missing or unparseable.
-    """
+    """Return seconds until the next daily API reset, rolling a stale last_reset_utc forward; None when it is missing or unparseable."""
     if not last_reset_utc:
         return None
     try:
         last_reset = parse_iso_datetime(last_reset_utc)
         now_utc = dt_util.utcnow()
-        # Whole days since the snapshot, plus one: a reset exactly at now counts as passed
+        # Whole days since the snapshot plus one, so a reset exactly at now counts as passed.
         periods = max((now_utc - last_reset) // timedelta(hours=24) + 1, 1)
         next_reset = last_reset + timedelta(hours=24) * periods
         result = int((next_reset - now_utc).total_seconds())
@@ -72,14 +52,7 @@ def calculate_seconds_until_reset(last_reset_utc: str | None) -> int | None:
 def should_block_manual_action(
     ratelimit_data: dict[str, Any], config_manager: ConfigurationManager, cost: int = 1,
 ) -> tuple[bool, str]:
-    """Return (should_block, user_facing_reason): gates a manual action of `cost` calls at the bootstrap reserve.
-
-    The bootstrap reserve is the absolute minimum quota needed for
-    the integration to auto-recover after the next API reset. When
-    remaining quota dips to that floor, *every* action, including
-    user-initiated ones, is blocked so the recovery sync still has
-    calls to spend.
-    """
+    """Return (should_block, user_facing_reason), blocking a manual action of `cost` calls once quota reaches the bootstrap floor so the recovery sync can still run."""
     levels = QuotaLevels.build(ratelimit_data, config_manager)
     if not levels.reserve_enabled:
         _LOGGER.debug(
@@ -90,9 +63,6 @@ def should_block_manual_action(
 
     last_reset_utc = ratelimit_data.get("last_reset_utc")
     if not last_reset_utc:
-        # No reset time known yet (fresh install / stale snapshot),
-        # so let manual actions through so the first API response
-        # bootstraps the rate-limit state.
         _LOGGER.debug(
             "Rate Limit: no reset time known yet, letting manual "
             "actions through to bootstrap rate-limit data",
@@ -200,12 +170,7 @@ async def async_check_bootstrap_reserve_or_raise(
     coordinator: TadoDataUpdateCoordinator = None,  # type: ignore[assignment]
     cost: int = 1,
 ) -> None:
-    """Block a manual action with `HomeAssistantError` when quota is at the reserve.
-
-    DRY entry point for entities and services. When triggered, also
-    surfaces a persistent notification so the user knows why the
-    action failed without having to read the log.
-    """
+    """Raise HomeAssistantError and show a persistent notification when quota is at the reserve."""
     from homeassistant.exceptions import HomeAssistantError
 
     should_block, reason = await async_check_bootstrap_reserve(hass, coordinator=coordinator, cost=cost)
@@ -226,7 +191,6 @@ async def async_check_bootstrap_reserve_or_raise(
 
 
 def _find_reset_in_history(history: list[Any]) -> datetime | None:
-    """Return the most recent reset time inferred from history states, or None."""
     min_value = float("inf")
     min_time = None
     prev_value = None
@@ -274,7 +238,6 @@ def _find_reset_in_history(history: list[Any]) -> datetime | None:
 
 
 def _resolve_api_usage_entity_id(hass: HomeAssistant, home_id: str | None) -> str:
-    """Return the API-usage sensor entity ID, preferring a registry lookup by unique id."""
     from homeassistant.helpers import entity_registry as er
 
     if home_id:
@@ -299,13 +262,7 @@ def _resolve_api_usage_entity_id(hass: HomeAssistant, home_id: str | None) -> st
 
 
 async def async_detect_reset_from_history(hass: HomeAssistant, home_id: str | None = None) -> datetime | None:
-    """Infer the most recent quota reset time from the HA recorder, or None.
-
-    Queries the API-usage sensor's last 36 h of history and looks
-    for the value-dropped-to-floor moment. More accurate than
-    rate-based extrapolation when the recorder has data to work
-    with.
-    """
+    """Infer the most recent quota reset from the last 36 h of the API-usage sensor's recorder history, or None."""
     try:
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.history import get_significant_states
@@ -352,6 +309,7 @@ async def async_detect_reset_from_history(hass: HomeAssistant, home_id: str | No
         )
         return None
     except Exception as e:
+        # Broad on purpose: history-based reset detection is an optional extra, the extrapolation fallback keeps rate limiting working.
         _LOGGER.debug(
             "Rate Limit: history-based reset detection failed (%s), "
             "falling back to extrapolation",
@@ -361,7 +319,6 @@ async def async_detect_reset_from_history(hass: HomeAssistant, home_id: str | No
 
 
 def _recalculate_reset_fields(data: dict[str, Any], detected_reset: datetime) -> None:
-    """Update `reset_seconds`, `reset_at`, `reset_human` in-place from the detected reset."""
     now_utc = dt_util.utcnow()
     next_reset = detected_reset + timedelta(hours=24)
 
@@ -384,12 +341,7 @@ async def async_update_ratelimit_reset_time(
     home_id: str | None = None,
     data_loader: DataLoader | None = None,
 ) -> None:
-    """Update the ratelimit Store with a reset time detected from HA history.
-
-    Called after a successful sync when history-based detection beats
-    the cloud's reset header. Idempotent: bails out when the new
-    reset matches the cached one.
-    """
+    """Store a reset time detected from HA history unless it matches or is older than the recorded one."""
     try:
         if data_loader is None:
             return
@@ -407,7 +359,6 @@ async def async_update_ratelimit_reset_time(
         try:
             is_not_newer = detected_reset <= parse_iso_datetime(data["last_reset_utc"])
         except (KeyError, ValueError, TypeError) as e:
-            # Missing or unreadable recorded reset: replace it as before
             _LOGGER.debug("Rate Limit: recorded reset time not usable (%s), replacing it", e)
         else:
             if is_not_newer:

@@ -1,13 +1,4 @@
-"""Tado CE config-entry version migration + duplicate cleanup + entity-platform moves.
-
-v5.0.0's minimum supported upgrade path is config-entry
-version 13 (v4.1.0 GA onwards): older entries refuse to load
-and tell the user to run any v4.1.0+ release once first.
-
-Minor version 2 forward-writes `thermal_analytics_enabled=True` and
-`heating_cycle_history_days=30` so existing installs keep their old
-effective values after the getters' defaults were corrected.
-"""
+"""Tado CE config-entry migration, duplicate-entry cleanup and entity-registry moves."""
 
 from __future__ import annotations
 
@@ -30,22 +21,13 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Migration version constants
-_MIN_SUPPORTED_VERSION = 13  # v4.1.0 GA; below this, the v3-era data format we no longer read
+_MIN_SUPPORTED_VERSION = 13
 
-# Module-level set to track duplicate cleanup operations (prevents re-running)
 _duplicate_cleanup_done: set[str] = set()
 
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
-    """Step a config entry forward to the current schema version.
-
-    Version 13 is both the floor and the current major schema, so the only
-    live step is the minor-version forward-write below. A `None` version
-    means a corrupted entry of unknown vintage; we refuse to load it because
-    snapping forward would wrongly assert it is current (Home Assistant
-    declares the field as `int` and never sends `None`).
-    """
+    """Refuse a config entry of unknown or too-old version, and forward-write the minor-version 2 options."""
     initial_version = config_entry.version
 
     if initial_version is None:
@@ -92,10 +74,7 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) ->
     return True
 
 
-# Stale suffix -> converged suffix, for installs created before the bridge
-# naming settled on one shape. Keyed on the OLD value, so an entry already at
-# target is simply absent and skips. Nine of the twelve enrichment fields moved;
-# the other three were already there via the override map this replaced.
+# Old unique_id suffix to new suffix, keyed on the old one so an entry already renamed is absent and skipped.
 _BRIDGE_SUFFIX_RENAMES: dict[str, str] = {
     "bridge_boiler_outputTemperature_timestamp": "boiler_output_temperature_time",
     "bridge_boiler_flowTemperature_celsius": "boiler_flow_temperature",
@@ -109,9 +88,6 @@ _BRIDGE_SUFFIX_RENAMES: dict[str, str] = {
 }
 
 
-# Renames that are not part of the bridge naming convergence but share the same
-# one-shot registry walk. The refresh button was renamed when the capability
-# cache stopped being AC-only.
 _OTHER_SUFFIX_RENAMES: dict[str, str] = {
     "refresh_ac": "refresh_zone_capabilities",
 }
@@ -121,12 +97,7 @@ def build_bridge_rekey_callback(
     hass: HomeAssistant,
     home_id: str,
 ) -> Callable[[Any], dict[str, str] | None]:
-    """Build the entity-registry callback for this integration's unique_id renames.
-
-    Returns None for anything needing no write, which covers a fresh install, a
-    second run, another home's entities, a suffix runtime inference minted
-    rather than the enrichment table, and a target id already in use.
-    """
+    """Build the entity-registry callback that renames this home's stale unique_id suffixes, returning None where no write is needed."""
     from homeassistant.helpers import entity_registry as er
 
     prefix = f"tado_ce_{home_id}_"
@@ -142,10 +113,7 @@ def build_bridge_rekey_callback(
         new_unique_id = f"{prefix}{new_suffix}"
         registry = er.async_get(hass)
         if registry.async_get_entity_id(entry.domain, entry.platform, new_unique_id):
-            # Home Assistant raises ValueError on a duplicate unique_id, and the
-            # migration walks entries with no transaction, so raising here would
-            # leave the registry half-renamed and abort setup again on every
-            # later load. Skip instead and let the user remove the stale entity.
+            # HA raises ValueError on a duplicate unique_id and the walk has no transaction, so skip rather than leave the registry half-renamed.
             _LOGGER.warning(
                 "Migration: cannot re-key %s to %s, an entity already uses the "
                 "new id, leaving it in place",
@@ -169,14 +137,7 @@ async def async_deduplicate_entries(
     hass: HomeAssistant,
     entry: ConfigEntry,
 ) -> bool:
-    """Drop duplicate entries that share a unique_id, keeping the highest version.
-
-    Returns True when the *current* entry is the keeper (or is
-    the only entry for its unique_id) so setup can continue;
-    False when this entry is the duplicate and should abort.
-    Multi-home users with different unique_ids per home keep
-    all their entries.
-    """
+    """Drop duplicate entries sharing a unique_id, keeping the highest version; return False when this entry is the duplicate and setup must abort."""
     from collections import defaultdict
 
     all_entries = hass.config_entries.async_entries(DOMAIN)
@@ -199,8 +160,6 @@ async def async_deduplicate_entries(
             [(e.entry_id, e.version) for e in my_group],
         )
 
-        # Highest version wins; ties resolved by entry_id for
-        # deterministic behaviour across HA restarts.
         entries_by_version = sorted(
             my_group,
             key=lambda e: (getattr(e, "version", 0), e.entry_id),
@@ -282,21 +241,14 @@ async def async_deduplicate_entries(
 
 
 def _is_legacy_platform_entry(entry: Any) -> bool:
-    """Return True for a pre-v4.1 `sensor.*` row that is a binary_sensor now.
-
-    Home Assistant cannot move an entity between platforms, so the old row has
-    to go and let the binary_sensor platform create it fresh with the right
-    device class (CONNECTIVITY / POWER).
-    """
+    """Return True for an old sensor row that is a binary_sensor now; HA cannot move an entity between platforms, so the row is removed and recreated."""
     if entry.platform != DOMAIN or entry.domain != "sensor":
         return False
 
     uid = entry.unique_id
-    # Connection sensor: tado_ce_{home_id}_device_{serial}_connection
     if "_connection" in uid and "device_" in uid:
         return True
-    # Hot water power sensor: tado_ce_{home_id}_zone_{zone_id}_power.
-    # Heating and AC power stay as sensors, they report a percentage.
+    # Heating and AC power stay sensors because they report a percentage, so only hot water power moved.
     return (
         "_power" in uid
         and "zone_" in uid
@@ -306,7 +258,6 @@ def _is_legacy_platform_entry(entry: Any) -> bool:
 
 
 def _is_retired_window_predicted_entry(entry: Any, home_id: str) -> bool:
-    """Return True for this home's Predicted Window row, which v5.0.0 no longer creates."""
     if entry.platform != DOMAIN or entry.domain != "binary_sensor":
         return False
     pattern = rf"{DOMAIN}_{re.escape(home_id)}_zone_\d+_window_predicted"
@@ -314,19 +265,7 @@ def _is_retired_window_predicted_entry(entry: Any, home_id: str) -> bool:
 
 
 async def async_migrate_registry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Run every entity-registry migration this integration owns, in one walk.
-
-    Home Assistant's own `async_migrate_entries` iterates the config entry's
-    registry entries and applies whatever dict the callback returns, skipping
-    any entry it returns None for. Both migrations compose into that one walk,
-    and returning None for an entry already in its final shape is what makes
-    the whole thing idempotent on every load with no version gate.
-
-    Runs from `async_setup_entry`, not `async_migrate_entry`: HA short-circuits
-    the latter without importing it whenever an entry already sits at the
-    current version/minor tuple, which every healthy install does. See
-    `exception_topology.md` for the full rationale.
-    """
+    """Run every entity-registry migration in one idempotent walk; it runs from setup because HA skips async_migrate_entry for entries at the current version."""
     from homeassistant.helpers import entity_registry as er
 
     home_id = str(entry.data.get("home_id"))
@@ -346,8 +285,7 @@ async def async_migrate_registry(hass: HomeAssistant, entry: ConfigEntry) -> Non
             retired += 1
             return None
         if _is_legacy_platform_entry(registry_entry):
-            # A removal is not expressible as an update dict, so do it here and
-            # report nothing to change. Upstream integrations use the same idiom.
+            # A removal cannot be expressed as an update dict, so remove here and report nothing to change.
             _LOGGER.debug(
                 "Migration: removing legacy sensor %s, binary_sensor platform "
                 "will recreate it",

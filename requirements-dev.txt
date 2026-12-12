@@ -1,4 +1,4 @@
-# Development dependencies for a local checkout. Pinned so a failure means the
+# Development dependencies for a local checkout: the checks run in a scratch venv with this file installed. The versions are pinned so a failure means the
 # code changed, not a dependency. Runtime deps live in manifest.json.
 #
 # Lint and type checking run locally, not in CI: the ruff and mypy settings

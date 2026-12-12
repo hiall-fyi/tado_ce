@@ -5,7 +5,6 @@ import logging
 import math
 from typing import Any
 
-from . import const
 from .const import FRESHNESS_BUCKET_MINUTES, MECHANISM_IDS, PUT_AGREE_BUCKET_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,12 +62,10 @@ def _add(cells: Cells, mech: str, outcome: str, n: int, calls: int) -> None:
 
 
 def _clean_cells(raw: Any) -> Cells:
-    """Return only the valid cells of a persisted counts dict, ids renamed through the migration map."""
     clean: Cells = {}
     if not isinstance(raw, dict):
         return clean
-    for old_id, outcomes in raw.items():
-        mech = const.MECHANISM_ID_MIGRATION.get(old_id, old_id)
+    for mech, outcomes in raw.items():
         if mech not in MECHANISM_IDS or not isinstance(outcomes, dict):
             continue
         for outcome, cell in outcomes.items():

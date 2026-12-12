@@ -1,4 +1,4 @@
-"""Tado CE entry lifecycle: per-config-entry component setup + teardown."""
+"""Per-config-entry component setup and teardown for Tado CE."""
 
 from __future__ import annotations
 
@@ -57,7 +57,6 @@ async def _async_load_valid_cached_mapping(
     home_id: str | None,
     data_loader: DataLoader | None,
 ) -> dict[str, Any] | None:
-    """Return the saved HomeKit mapping when it still matches the cloud zones, else None."""
     return (await _async_check_cached_mapping(hass, home_id, data_loader, require_zones=True))[0]
 
 
@@ -137,7 +136,7 @@ async def _async_build_entry_components(
     )
     _LOGGER.debug("Entry Lifecycle: API client ready")
 
-    # Load version early to avoid race conditions in device_manager
+    # Loaded in the executor first, because device_manager reports 'unknown' until the version is cached.
     from .device_manager import load_version
 
     await hass.async_add_executor_job(load_version)
@@ -147,17 +146,11 @@ async def _async_build_entry_components(
     if config_manager.get_homekit_enabled():
         from .homekit_client import HomeKitClient, async_create_controller
 
-        # Build ONE long-lived controller for the entry and start it now,
-        # so its _hap browser warms the discovery cache from setup (the
-        # runtime client and the later pair/unpair flows all share it).
-        # HomeKit local control is optional, so a controller that can't
-        # start (e.g. no zeroconf _hap browser on the host) must degrade
-        # to cloud-only, never crash the entry. Broad catch is deliberate.
+        # One long-lived controller per entry, started now so its _hap browser warms the discovery cache from setup.
         try:
             homekit_controller = await async_create_controller(hass)
         except Exception:
-            # exc_info keeps the traceback visible at the default log level
-            # so a genuine bug doesn't vanish into the cloud-only fallback.
+            # Broad on purpose: HomeKit is optional, so a controller that cannot start degrades to cloud-only; exc_info keeps the traceback visible.
             _LOGGER.warning(
                 "Entry Lifecycle: HomeKit controller failed to start, "
                 "continuing with cloud-only state. Local control is off "
@@ -194,7 +187,6 @@ async def _async_build_entry_components(
                     "Entry Lifecycle: HomeKit mapping empty, "
                     "rebuilding from bridge accessories + cloud zones",
                 )
-                # zones_info: load from disk, coordinator not created yet
                 if data_loader:
                     zones_info = await hass.async_add_executor_job(data_loader.load_zones_info_file)
                 else:
@@ -256,7 +248,6 @@ async def _async_build_entry_components(
                     _hass: HomeAssistant = hass,
                     _home_id: str | None = home_id,
                 ) -> None:
-                    """Retry the HomeKit mapping build after the first poll lands."""
                     from .homekit_mapping import (
                         async_rebuild_and_save_mapping,
                         mapping_covers_all_zones,
@@ -332,8 +323,7 @@ async def async_teardown_homekit(coordinator: TadoDataUpdateCoordinator) -> None
     if hkc is not None:
         from .homekit_client import HomeKitClient
 
-        # Unsubscribe events before the connection goes, otherwise
-        # in-flight events can hit a half-disconnected client.
+        # Unsubscribe events before the connection goes, so in-flight events cannot hit a half-disconnected client.
         provider = getattr(coordinator, "homekit_provider", None)
         if provider is not None and hasattr(provider, "unsubscribe_events"):
             provider.unsubscribe_events()
@@ -341,8 +331,7 @@ async def async_teardown_homekit(coordinator: TadoDataUpdateCoordinator) -> None
         if isinstance(hkc, HomeKitClient):
             await hkc.async_disconnect()
 
-    # A controller can be running without a client when building the client failed.
-    # The client's async_disconnect leaves the shared controller alone because the entry owns it.
+    # The controller is stopped here because the client's async_disconnect leaves it alone, and it can run without a client when building the client failed.
     ctrl = getattr(coordinator, "homekit_controller", None)
     if ctrl is not None:
         try:
@@ -371,7 +360,6 @@ def cancel_heating_cycle_timer(coordinator: TadoDataUpdateCoordinator) -> None:
 
 
 def _cancel_refresh_handler(coordinator: TadoDataUpdateCoordinator) -> None:
-    """Stop the debounced refresh queue and drop the handler."""
     handler = coordinator.refresh_handler
     if handler is not None:
         handler.cancel()
@@ -385,7 +373,6 @@ async def _flush_insight_state(coordinator: TadoDataUpdateCoordinator) -> None:
 
 
 def _drop_api_client(coordinator: TadoDataUpdateCoordinator) -> None:
-    """Forget the cloud tokens and let go of the API client."""
     client = coordinator.api_client
     if client is not None:
         client._access_token = None
@@ -402,7 +389,6 @@ def _save_smart_comfort(coordinator: TadoDataUpdateCoordinator) -> None:
 
 
 async def _unload_preheat(handles: SimpleNamespace) -> None:
-    """Cancel Adaptive Preheat's listeners and timers."""
     if handles.preheat is not None:
         await handles.preheat.async_unload()
         if handles.coordinator is not None:

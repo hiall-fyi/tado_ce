@@ -20,24 +20,17 @@ _LOGGER = logging.getLogger(__name__)
 
 _BRIDGE_API_BASE = "https://my.tado.com/api/v2/homeByBridge"
 
-# HTTP timeout for Bridge API calls (10s: simple GET/PUT operations)
 _BRIDGE_API_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
 _AUTH_KEY_QUERY_RE = re.compile(r"(authKey=)[^&'\"\s]*", re.IGNORECASE)
 
-# Temperature constraints (matches Tado app)
 MIN_FLOW_TEMP = 30.0
 MAX_FLOW_TEMP = 80.0
 FLOW_TEMP_STEP = 0.5
 
 
 def validate_flow_temperature(celsius: float) -> float:
-    """Snap a flow-temperature request to the nearest 0.5°C inside the bridge's range.
-
-    Raises `TadoBridgeApiError` when the requested value is outside
-    30.0-80.0°C: the bridge will reject values outside this range and
-    catching it here gives the caller a clearer message.
-    """
+    """Snap a flow-temperature request to the nearest 0.5°C, or raise `TadoBridgeApiError` outside the bridge's range."""
     if celsius < MIN_FLOW_TEMP or celsius > MAX_FLOW_TEMP:
         msg = "Flow temperature %s°C outside valid range %s-%s°C"
         raise TadoBridgeApiError(msg % (celsius, MIN_FLOW_TEMP, MAX_FLOW_TEMP))
@@ -55,7 +48,6 @@ class TadoBridgeApiClient:
         *,
         counters: MechanismCounters | None = None,
     ) -> None:
-        """Initialise the client bound to one bridge serial + auth key."""
         self._session = session
         self._bridge_serial = bridge_serial
         self._auth_key = auth_key
@@ -63,7 +55,6 @@ class TadoBridgeApiClient:
         self._base_url = f"{_BRIDGE_API_BASE}/{bridge_serial}"
 
     def _record(self, resp: aiohttp.ClientResponse, method: str) -> None:
-        """Count the call per day by method and status and debug-log the response's rate-limit headers."""
         limits = {k: v for k, v in resp.headers.items() if k.lower().startswith(("ratelimit", "x-quota"))}
         if limits:
             _LOGGER.debug("Bridge: response rate-limit headers %s", limits)
@@ -71,7 +62,6 @@ class TadoBridgeApiClient:
             self._counters.count(MECH_BRIDGE_API_CALL, f"{method}:{int(resp.status)}", calls=1)
 
     def _network_error(self, err: BaseException) -> TadoBridgeUnreachableError:
-        """Wrap a transport error with the auth key and serial removed from its text."""
         text = _AUTH_KEY_QUERY_RE.sub(r"\1[AUTH_KEY]", str(err) or type(err).__name__)
         text = text.replace(self._bridge_serial, mask_serial(self._bridge_serial))
         msg = "Bridge API network error: %s"

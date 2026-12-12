@@ -33,7 +33,7 @@ def fetch_covers_write(fetched: datetime | None, written_at: datetime | None, la
 def zone_qualifies_for_homekit_power(
     coordinator: TadoDataUpdateCoordinator, zone_id: str, *, zones_info: list[dict[str, Any]] | None = None,
 ) -> bool:
-    """Whether the zone is a heating zone whose every device is an allowed valve or wall thermostat; logs the device types once per zone when not."""
+    """Whether the zone is a heating zone whose every device is an allowed valve or wall thermostat; logs the device types when not and they changed."""
     zones_info = (zones_info if zones_info is not None else (coordinator.data or {}).get("zones_info")) or []
     zone = next((z for z in zones_info if str(z.get("id")) == str(zone_id)), None)
     devices = (zone or {}).get("devices") or []
@@ -55,8 +55,7 @@ def zone_qualifies_for_homekit_power(
 
 def owes_held_on(coordinator: TadoDataUpdateCoordinator, zone_id: str) -> bool:
     """Whether a write of ours switched the zone on over HomeKit while the cloud was down, so a cloud OFF is stale data."""
-    ledger = getattr(coordinator, "write_ledger", None)
-    return ledger is not None and ledger.owes_power_on(zone_id) is True
+    return coordinator.write_ledger.owes_power_on(zone_id) is True
 
 
 _zone_power_logged: dict[tuple[str, str], tuple[str | None, str, str | None]] = {}
@@ -122,7 +121,6 @@ def _resolve_and_log_power(
     fetch_epoch: datetime | None,
     zones_info: list[dict[str, Any]] | None,
 ) -> tuple[str | None, str, str | None, datetime | None, datetime | None]:
-    """Resolve the zone power and log a change of power, source or disagreement once."""
     resolved = _resolve_zone_power(
         coordinator, zone_id, zone_data=zone_data, fetch_epoch=fetch_epoch, zones_info=zones_info,
     )
@@ -170,7 +168,6 @@ def zone_view(
     cloud_power = setting.get("power")
     epoch = fetch_epoch if fetch_epoch is not None else coordinator.last_zone_fetch_ts()
     if sequence_pending:
-        # A pending write shows the cloud power with no HomeKit consulted, as the heating card always did.
         power, source = cloud_power, "cloud"
     else:
         power, source, *_ = _resolve_and_log_power(
@@ -203,14 +200,12 @@ def zone_view_target(
 
 
 def _latch_record_epoch(epoch: datetime | None, changed_at: datetime | None, lag_seconds: float) -> datetime | None:
-    """The fetch epoch the latch records: the plain epoch, or the later of it and the HomeKit change plus the lag when the lag is positive."""
     if lag_seconds <= 0 or changed_at is None or epoch is None:
         return epoch
     return max(epoch, changed_at + timedelta(seconds=lag_seconds))
 
 
 def _off_record_is_overtaken(coordinator: TadoDataUpdateCoordinator, zone_id: str, recorded: datetime | None) -> bool:
-    """Whether a recorded epoch protects nothing for a new OFF: a landed fetch, or a fetch in flight when the OFF came, is newer."""
     if fresher_than(coordinator.last_zone_fetch_ts(), recorded):
         return True
     # A fetch that started after the entry and no later than this OFF may land with the pre-OFF payload; one that started after the OFF is a fresh sight and must release it.
@@ -296,9 +291,8 @@ def resolve_zone_card_target(
 
 
 def _owed_on_beats_cloud_off(coordinator: TadoDataUpdateCoordinator, zone_id: str, provider: Any) -> bool:
-    """Whether our owed ON stands over a cloud OFF: no fetch has covered it, or the device still reads the ON with no newer change than that fetch."""
-    ledger = getattr(coordinator, "write_ledger", None)
-    if ledger is None or ledger.owes_on(zone_id) is not True:
+    ledger = coordinator.write_ledger
+    if ledger.owes_on(zone_id) is not True:
         return False
     device_power, changed, observed = provider.homekit_power(zone_id)
     if device_power == "OFF":
@@ -310,8 +304,8 @@ def _owed_on_beats_cloud_off(coordinator: TadoDataUpdateCoordinator, zone_id: st
 
 def owed_held_target(coordinator: TadoDataUpdateCoordinator, zone_id: str, *, ambiguous_ok: bool) -> float | None:
     """The target of our owed ON while nothing newer than it has been seen (no covering fetch showing ON, no differing device change after it)."""
-    ledger = getattr(coordinator, "write_ledger", None)
-    if ledger is None or ledger.owes_on(zone_id) is not True:
+    ledger = coordinator.write_ledger
+    if ledger.owes_on(zone_id) is not True:
         return None
     owed = ledger.owed(zone_id)
     target = ledger.owed_target(zone_id)

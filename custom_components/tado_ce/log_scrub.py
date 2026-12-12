@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from typing import Any
 
 from .helpers import mask_response_body, mask_serial
 
@@ -15,6 +16,7 @@ _MAC_RE = re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")
 
 _TRACEBACK = logging.Formatter()
 _WITHHELD = "[log line withheld: it could not be scrubbed]"
+_UNPRINTABLE = "[argument withheld: it has no text form]"
 
 
 def scrub_text(text: str) -> str:
@@ -27,21 +29,35 @@ def scrub_text(text: str) -> str:
     return mask_response_body(result, len(result))
 
 
+def _scrub_arg(arg: Any) -> str:
+    try:
+        return scrub_text(arg if isinstance(arg, str) else str(arg))
+    except Exception:  # noqa: BLE001  (a value with no text form must not stop the scrub, and a log call cannot log from here)
+        return _UNPRINTABLE
+
+
 class ScrubFilter(logging.Filter):
     """Rewrite a log record in place when its message or traceback holds something to mask."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        """Scrub the record in place and always let it through."""
+        """Scrub the record in place and always let it through, masking every argument of a malformed call as text."""
         try:
             try:
                 message = record.getMessage()
             except (TypeError, ValueError):
-                # A malformed log call is reported by the handler that formats it, not here.
-                return True
-            scrubbed = scrub_text(message)
-            if scrubbed != message:
-                record.msg = scrubbed
-                record.args = None
+                # The call cannot be formatted, so mask the raw msg and every arg as text and leave the call shape for the handler to report.
+                if isinstance(record.msg, str):
+                    record.msg = scrub_text(record.msg)
+                if isinstance(record.args, tuple):
+                    record.args = tuple(_scrub_arg(a) for a in record.args)
+                elif isinstance(record.args, dict):
+                    record.args = {k: _scrub_arg(v) for k, v in record.args.items()}
+                message = None
+            if message is not None:
+                scrubbed = scrub_text(message)
+                if scrubbed != message:
+                    record.msg = scrubbed
+                    record.args = None
             trace = record.exc_text or (_TRACEBACK.formatException(record.exc_info) if record.exc_info else "")
             scrubbed_trace = scrub_text(trace)
             if scrubbed_trace != trace:
@@ -61,8 +77,6 @@ class ScrubFilter(logging.Filter):
 
 
 class _ScrubHandler(logging.Handler):
-    """Carry the scrub filter at the package logger; it emits nothing itself."""
-
     def emit(self, record: logging.LogRecord) -> None:
         """Do nothing: the filter has already run."""
         return None

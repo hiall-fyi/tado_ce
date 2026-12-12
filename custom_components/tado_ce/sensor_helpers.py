@@ -42,6 +42,7 @@ def get_outdoor_temperature(hass: HomeAssistant, entity_id: str, use_feels_like:
         else:
             return parse_temperature_celsius(state.state, state.attributes.get("unit_of_measurement"))
     except Exception as e:
+        # Broad on purpose: the outdoor temperature is an optional input, callers fall back to None and the base sensor still works.
         _LOGGER.debug(
             "Sensor Helpers: could not read outdoor temperature from "
             "%s (%s), falling back to None",
@@ -66,8 +67,6 @@ def get_outdoor_humidity(hass: HomeAssistant, entity_id: str) -> float | None:
             if humidity is not None:
                 return parse_percentage(humidity)
 
-        # For non-weather entities, try to find a companion humidity sensor
-        # e.g., sensor.outdoor_temperature -> sensor.outdoor_humidity
         if entity_id.startswith("sensor.") and "temperature" in entity_id.lower():
             humidity_entity = entity_id.lower().replace("temperature", "humidity")
             humidity_state = hass.states.get(humidity_entity)
@@ -77,6 +76,7 @@ def get_outdoor_humidity(hass: HomeAssistant, entity_id: str) -> float | None:
                     return companion
 
     except Exception as e:
+        # Broad on purpose: the outdoor humidity is an optional input, callers fall back to None and the base sensor still works.
         _LOGGER.debug(
             "Sensor Helpers: could not read outdoor humidity from %s (%s), falling back to None",
             entity_id, e,
@@ -123,8 +123,7 @@ def get_effective_temperature(
 
         surface_temp = calculate_surface_temperature(room_temp, outdoor_temp, u_value)
 
-        # Calibration offset is added after the physics so users can
-        # nudge the estimate without affecting the underlying U-value.
+        # The calibration offset is added after the physics, so it leaves the U-value untouched.
         if surface_offset != 0.0:
             surface_temp = surface_temp + surface_offset
         source = "surface_estimation"
@@ -132,6 +131,7 @@ def get_effective_temperature(
         return (surface_temp, outdoor_temp, surface_temp, source, surface_offset)
 
     except Exception as e:
+        # Broad on purpose: the surface estimate is an optional refinement, the room average keeps the sensor working.
         _LOGGER.debug(
             "Sensor Helpers: could not derive effective temperature "
             "for zone %s (%s), falling back to room average",

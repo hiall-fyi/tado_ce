@@ -1,12 +1,4 @@
-"""Tado CE API call tracker: record every cloud call for quota and reset prediction.
-
-Persists per-day call history through HA Store, derives a calls-per-
-hour rate from recent history (or falls back to a config-based
-estimate), and uses that rate to extrapolate when the daily quota
-last reset. The coordinator combines this estimate with the live
-`X-Quota-Remaining` header to keep the polling interval honest even
-when the cloud doesn't tell us the exact reset time.
-"""
+"""Tado CE API call tracker: record every cloud call for quota and reset prediction."""
 
 from __future__ import annotations
 
@@ -17,19 +9,19 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .data_loader import make_store
 from .helpers import parse_iso_datetime
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
 
     from .config_manager import ConfigurationManager
 
 _LOGGER = logging.getLogger(__name__)
 
-# Call type codes
 CALL_TYPE_ZONE_STATES = 1
 CALL_TYPE_WEATHER = 2
 CALL_TYPE_ZONES = 3
@@ -71,7 +63,6 @@ def is_quota_call(record: dict[str, Any]) -> bool:
     return record.get("type", CALL_TYPE_ZONE_STATES) in QUOTA_CALL_TYPES
 
 
-# Rate extrapolation thresholds
 _MIN_CALLS_FOR_RATE = 20
 _MAX_REASONABLE_RATE = 100
 _HOURS_IN_DAY = 24
@@ -80,11 +71,7 @@ _MIN_TIME_SPAN_HOURS = 1.0
 
 
 class APICallTracker:
-    """Per-home record of every API call, persisted via HA Store.
-
-    Async methods do their I/O off the event loop. Sync methods stay
-    available for non-async callers (mostly tests).
-    """
+    """Per-home record of every API call, persisted via HA Store."""
 
     def __init__(
         self,
@@ -93,16 +80,11 @@ class APICallTracker:
         home_id: str | None = None,
         config_manager: ConfigurationManager | None = None,
     ) -> None:
-        """Initialise the tracker for one home, with an optional retention cap."""
         self.retention_days = retention_days
         self.home_id = home_id
         self._config_manager = config_manager
 
-        self._store: Store[dict[str, Any]] = Store(
-            hass,
-            1,
-            f"tado_ce/api_call_tracker_{home_id or 'default'}",
-        )
+        self._store: Store[dict[str, Any]] = make_store(hass, home_id or "default", "api_call_tracker", 1)
 
         self._lock = Lock()
         self._async_lock = asyncio.Lock()
@@ -112,7 +94,6 @@ class APICallTracker:
         self._dirty = False
 
     async def _load_history_async(self) -> dict[str, Any]:
-        """Load call history from HA Store."""
         try:
             data = await self._store.async_load()
             if data is not None:
@@ -127,7 +108,6 @@ class APICallTracker:
         return {}
 
     async def _save_history_async(self, data: dict[str, Any]) -> None:
-        """Persist call history to HA Store, serialised through an asyncio lock."""
         async with self._async_lock:
             try:
                 await self._store.async_save(data)
@@ -139,13 +119,7 @@ class APICallTracker:
                 )
 
     async def async_init(self) -> None:
-        """Load history from storage and run a first cleanup pass.
-
-        Cleanup runs outside the load lock because
-        `async_cleanup_old_records` calls `_save_history_async`, which
-        re-acquires the same non-reentrant lock, and calling it from
-        inside the lock would deadlock.
-        """
+        """Load history from storage and run a first cleanup pass."""
         if self._initialized:
             return
 
@@ -160,6 +134,7 @@ class APICallTracker:
                 len(self._call_history),
             )
 
+        # Outside the lock: cleanup saves through the same non-reentrant lock and would deadlock.
         await self.async_cleanup_old_records()
         self._last_cleanup_date = dt_util.utcnow().date()  # type: ignore[assignment]
 
@@ -169,7 +144,7 @@ class APICallTracker:
         return self._dirty
 
     async def async_save_if_dirty(self) -> None:
-        """Persist the dirty buffer to storage (called from poll cycle and unload)."""
+        """Persist the call history when it has unsaved records."""
         if not self._dirty:
             return
         await self._save_history_async(dict(self._call_history))
@@ -205,7 +180,6 @@ class APICallTracker:
                 self._last_cleanup_date = today  # type: ignore[assignment]
                 should_cleanup = True
 
-        # Mark dirty: actual save happens in coordinator poll cycle or unload
         self._dirty = True
 
         if should_cleanup:
@@ -219,12 +193,7 @@ class APICallTracker:
 
 
     def get_call_history(self, days: int = 1) -> list[dict[str, Any]]:
-        """Return API calls from the last `days` days, newest first.
-
-        Returns an empty list when the tracker hasn't run `async_init`
-        yet: synchronous callers can't trigger disk I/O without
-        blocking the event loop.
-        """
+        """Return API calls from the last `days` days, newest first, or an empty list before `async_init` has run."""
         if not self._initialized:
             _LOGGER.debug(
                 "API Tracker: get_call_history called before async_init "
@@ -266,7 +235,6 @@ class APICallTracker:
 
 
     def _rate_from_history(self) -> tuple[float, str] | None:
-        """Return (calls_per_hour, description) from recent calls, or None on too-thin data."""
         calls = [c for c in self.get_call_history(days=1) if is_quota_call(c)]
         if len(calls) < _MIN_CALLS_FOR_RATE:
             return None
@@ -294,15 +262,6 @@ class APICallTracker:
         return rate, f"history ({len(call_times)} calls / {time_span_hours:.1f}h)"
 
     def _rate_from_config(self) -> tuple[float, str]:
-        """Return (calls_per_hour, description) estimated from polling config.
-
-        Uses the actual calls-per-sync count from enabled features and
-        blends day + night intervals weighted by their durations.
-        Blending matters because the reset extrapolation covers the
-        whole 24-hour window since reset, which spans both polling
-        modes. Using only the day interval would overestimate the
-        rate during the night.
-        """
         try:
             config_manager = self._config_manager
             if not config_manager:
@@ -324,6 +283,7 @@ class APICallTracker:
             day_interval: float = custom_day or DEFAULT_DAY_INTERVAL
             night_interval: float = custom_night or DEFAULT_NIGHT_INTERVAL
 
+            # Day and night intervals are blended because the 24-hour window since reset spans both polling modes.
             day_start = config_manager.get_day_start_hour()
             night_start = config_manager.get_night_start_hour()
 
@@ -353,14 +313,7 @@ class APICallTracker:
             return _DEFAULT_CALLS_PER_HOUR, "default"
 
     def extrapolate_reset_time(self, current_used: int) -> datetime | None:
-        """Estimate when the daily quota last reset, in UTC, or None if uncertain.
-
-        Hybrid strategy: history-derived rate when there are enough
-        recent calls (more accurate), otherwise config-derived rate.
-        Returns None when `current_used` is non-positive, the tracker
-        hasn't initialised yet, or the result lands outside the 0-24h
-        plausibility window.
-        """
+        """Estimate when the daily quota last reset, in UTC, or None if uncertain."""
         if current_used <= 0:
             return None
 

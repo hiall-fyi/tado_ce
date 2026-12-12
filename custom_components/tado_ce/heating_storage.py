@@ -7,14 +7,15 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .data_loader import make_store
 from .heating_models import MIN_CYCLE_DURATION, HeatingCycle
 from .helpers import parse_iso_datetime
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,11 +28,7 @@ class HeatingCycleStorage:
 
     def __init__(self, hass: HomeAssistant, home_id: str) -> None:
         self._home_id = home_id
-        self._store: Store[dict[str, Any]] = Store(
-            hass,
-            STORE_VERSION,
-            f"tado_ce/heating_cycles_{home_id}",
-        )
+        self._store: Store[dict[str, Any]] = make_store(hass, home_id, "heating_cycles", STORE_VERSION)
         self._data: dict[str, Any] = {"zones": {}}
         self._pending = False
 
@@ -52,7 +49,7 @@ class HeatingCycleStorage:
         self._pending = False
 
     async def async_load(self) -> None:
-        """Load cycle history from Store."""
+        """Load the cycle history, starting fresh when the Store is corrupt or unreadable."""
         from .helpers import mask_home_id
 
         try:
@@ -91,10 +88,7 @@ class HeatingCycleStorage:
             self._data = {"zones": {}}
 
     def _migrate_data_format(self, loaded_data: dict[str, Any]) -> dict[str, Any]:
-        """Lift old `{zone_id: [cycles]}` shape into new `{zones: {zone_id: {cycles: [...]}}}`."""
         if "zones" in loaded_data:
-            # Already new shape: drop the legacy "version" key
-            # if present so it doesn't leak into save_cycle.
             loaded_data.pop("version", None)
             return loaded_data
 
@@ -119,7 +113,6 @@ class HeatingCycleStorage:
         return new_data
 
     def _schedule_save(self) -> None:
-        """Schedule a debounced save to Store."""
         self._store.async_delay_save(lambda: self._data, SAVE_DELAY)
         self._pending = True
 
@@ -155,10 +148,8 @@ class HeatingCycleStorage:
             cycle.interrupted,
         )
 
-        # Cleanup old cycles (keep 2x configured rolling window)
         await self._cleanup_old_cycles(zone_id, window_days)
 
-        # Schedule debounced save
         self._schedule_save()
 
     async def discard_active_cycle(self, zone_id: str) -> None:
@@ -176,7 +167,7 @@ class HeatingCycleStorage:
         zone_id: str,
         window_days: int = 7,
     ) -> list[HeatingCycle]:
-        """Get cycles for a zone within rolling window, lasting at least the minimum cycle length."""
+        """Return a zone's completed, uninterrupted cycles inside the rolling window that lasted at least the minimum cycle length."""
         if zone_id not in self._data["zones"]:
             return []
 
@@ -197,7 +188,6 @@ class HeatingCycleStorage:
                 )
                 bad_indices.add(idx)
                 continue
-            # Only include completed, non-interrupted cycles within window, lasting at least the minimum cycle length
             if cycle.start_time >= cutoff and cycle.completed and not cycle.interrupted:
                 if cycle.end_time is not None and cycle.end_time - cycle.start_time < MIN_CYCLE_DURATION:
                     skipped += 1
@@ -220,7 +210,7 @@ class HeatingCycleStorage:
         return cycles
 
     async def get_active_cycles(self) -> dict[str, HeatingCycle]:
-        """Get all active cycles (for resume after restart)."""
+        """Return each zone's running cycle, for resume after a restart."""
         active = {}
         any_dropped = False
 
@@ -241,11 +231,10 @@ class HeatingCycleStorage:
                     continue
                 if not cycle.completed and not cycle.interrupted:
                     active[zone_id] = cycle
-                    break  # Only one active cycle per zone
+                    break
 
             if bad_indices:
-                # Also drop from storage; only indices scanned before the
-                # break above are removed, unscanned tail records are left alone.
+                # Only indices scanned before the break above are removed, unscanned tail records are left alone.
                 zone_data["cycles"] = [
                     c for i, c in enumerate(cycles_list) if i not in bad_indices
                 ]
@@ -264,11 +253,10 @@ class HeatingCycleStorage:
         return active
 
     async def get_all_zone_ids(self) -> list[str]:
-        """Get all zone IDs with stored cycle data."""
+        """Return the ids of every zone with stored cycle data."""
         return list(self._data["zones"].keys())
 
     async def _cleanup_old_cycles(self, zone_id: str, window_days: int = 7) -> None:
-        """Remove cycles older than 2x configured rolling window."""
         cutoff = dt_util.utcnow() - timedelta(days=window_days * 2)
 
         cycles = self._data["zones"][zone_id]["cycles"]

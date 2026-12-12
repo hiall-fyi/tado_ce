@@ -9,10 +9,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .bridge_discovery import DiscoveredField
 
-# ---------------------------------------------------------------------------
-# Dataclass
-# ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True, slots=True)
 class InferredMetadata:
@@ -24,34 +20,22 @@ class InferredMetadata:
     icon: str | None = None
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
 _SCREAMING_RE = re.compile(r"^[A-Z][A-Z0-9_]+$")
 
 _TEMP_KEYWORDS = frozenset({"temperature", "celsius"})
 
 
 def _path_contains_temp_keyword(path: str) -> bool:
-    """Check if any segment of the dot-path contains temperature keywords."""
     lower = path.lower()
     return any(kw in lower for kw in _TEMP_KEYWORDS)
 
 
 def _path_contains_timestamp(path: str) -> bool:
-    """Check if any segment of the dot-path contains 'timestamp'."""
     return "timestamp" in path.lower()
 
 
 def _screaming_to_title(value: str) -> str:
-    """Convert SCREAMING_SNAKE_CASE to Title Case."""
     return value.replace("_", " ").title()
-
-
-# ---------------------------------------------------------------------------
-# Public functions
-# ---------------------------------------------------------------------------
 
 
 def infer_metadata(field: DiscoveredField) -> InferredMetadata:

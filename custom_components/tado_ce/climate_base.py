@@ -1,4 +1,4 @@
-"""What the heating and AC climate entities share: constructor fields and the listener lifecycle."""
+"""Constructor fields and listener lifecycle shared by the heating and AC climate entities."""
 
 from __future__ import annotations
 
@@ -58,7 +58,6 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _find_zone_entity(hass: HomeAssistant, coordinator: TadoDataUpdateCoordinator, zone_id: str) -> ZoneEntityMixin | None:
-    """The loaded heating, AC or hot water entity of the zone, else None."""
     for platform in async_get_platforms(hass, DOMAIN):
         if platform.domain not in ("climate", "water_heater"):
             continue
@@ -85,12 +84,10 @@ def cancel_zone_tap(hass: HomeAssistant, coordinator: TadoDataUpdateCoordinator,
 def release_zone_hold(hass: HomeAssistant, coordinator: TadoDataUpdateCoordinator, zone_id: str) -> None:
     """End the loaded zone card's hold (heating, AC or hot water) after a service write that Tado accepted, so the card follows the held data again."""
     entity = _find_zone_entity(hass, coordinator, zone_id)
-    # A half-removed entity (no hass or no platform) has nothing to write its state to.
     if entity is None or entity.hass is None or entity.platform is None:
         return
     # A write still queued, waiting for the zone's slot or sending is newer than this one and owns the card and its hold.
-    ledger = getattr(coordinator, "write_ledger", None)
-    if ledger is not None and ledger.busy(zone_id) is True:
+    if coordinator.write_ledger.busy(zone_id) is True:
         return
     clear_optimistic_state(entity)
     clear_homekit_write(entity)
@@ -105,7 +102,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
 
     _attr_has_entity_name = True
     _DEFAULT_TARGET: ClassVar[float]
-    # Prefix of the label the external-sensor subscription logs under.
     _SENSOR_LABEL_PREFIX: ClassVar[str] = ""
 
     def __init__(
@@ -136,14 +132,12 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         self._data_present = False
         self._overlay_type: str | None = None
 
-        # External sensor override tracking
         self._temperature_source = "cloud"
         self._humidity_source = "cloud"
         self._external_temp_sensor = ""
         self._external_humidity_sensor = ""
         self._last_write_source = ""
 
-        # Optimistic state tracking with sequence numbers
         self._optimistic_set_at: float | None = None
         self._optimistic_sequence: int | None = None
         self._expected_hvac_mode: HVACMode | None = None
@@ -153,41 +147,30 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
 
         self._last_write_sequence: int | None = None
 
-    def _write_ledger(self) -> ZoneWriteLedger | None:
-        """The coordinator's write ledger, or None for a coordinator that has none."""
-        return getattr(self.coordinator, "write_ledger", None)
+    def _write_ledger(self) -> ZoneWriteLedger:
+        ledger: ZoneWriteLedger = self.coordinator.write_ledger
+        return ledger
 
     def _spawn_retry_task(self, coro: Coroutine[Any, Any, None]) -> asyncio.Future[Any]:
-        """Start `coro` as an expired-write retry the ledger cancels when this entity is removed."""
         ledger: ZoneWriteLedger = self.coordinator.write_ledger
         return ledger.spawn_task(self._zone_id, coro, hass=self.hass)
 
     def _seed_accepted(self, include: tuple[str, ...] | None = None) -> None:
-        """Start what Tado is known to hold from the card as it is now, for the names no poll or write has set yet."""
         seed_accepted(self, capture_climate_rollback_state(self, include))
 
     def _accept_homekit_put(self, sequence: int | None, names: tuple[str, ...] | None = None) -> None:
-        """The bridge took the put, so what the card shows for `names` is what Tado holds, unless a newer write has taken the card since."""
         if self._optimistic_sequence != sequence:
             return
         accept_write(self, find_intent(self, sequence), capture_climate_rollback_state(self, names))
 
     def _observe_accepted(self, **about_to_show: Any) -> None:
-        """Record the values the card takes from Tado as what Tado holds, with `about_to_show` for those it sets next."""
         observe_accepted(self, {**observed_climate_state(self), **about_to_show})
 
     def _announce_queued_write(self, names: tuple[str, ...], stamp: int | None) -> None:
-        """Tell the ledger a debounced write is about to be queued, with what Tado holds for `names` and the tap's own hold."""
-        ledger = self._write_ledger()
-        if ledger is not None:
-            ledger.queue(self._zone_id, accepted_values(self, names), stamp)
+        self._write_ledger().queue(self._zone_id, accepted_values(self, names), stamp)
 
     async def _run_queued_write(self, send: Callable[[], Awaitable[None]]) -> None:
-        """Run a debounced write, keeping its baseline until the PUT has ended."""
         ledger = self._write_ledger()
-        if ledger is None:
-            await send()
-            return
         ledger.begin_send(self._zone_id)
         try:
             await send()
@@ -195,32 +178,21 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
             ledger.end_send(self._zone_id)
 
     def _queued_tap_stamp(self) -> int | None:
-        """The hold of the tap still waiting in the debouncer, else None (a PUT already running cannot be dropped)."""
-        ledger = self._write_ledger()
-        return None if ledger is None else ledger.queued_tap_stamp(self._zone_id)
+        return self._write_ledger().queued_tap_stamp(self._zone_id)
 
     def _cancel_pending_write(self) -> dict[str, Any] | None:
-        """Cancel the zone's queued debounced write and return the rollback it held."""
-        ledger = self._write_ledger()
-        if ledger is None:
-            self.coordinator.action_debouncer.cancel(self._zone_id)
-            return None
-        return ledger.cancel_queued(self._zone_id)
+        return self._write_ledger().cancel_queued(self._zone_id)
 
     def _restore_after_refusal(self, cancelled: dict[str, Any] | None, tap_stamp: int | None) -> None:
-        """Put the card back to what Tado holds after a refused action dropped the queued tap, but only while the card's hold is still that tap's own."""
         # `tap_stamp` is read before the cancel: None means the tap was already sending or stamped nothing, so the card is not ours to restore.
         if cancelled is None or tap_stamp is None:
             return
-        # The revert acts only while the live hold is still the tap's own stamp.
         _revert_if_still_held(self, cancelled, tap_stamp, _LOGGER)
 
     def _update_temp_limits(self) -> None:
-        """Resolve min/max temp for this zone."""
         raise NotImplementedError
 
     def _handle_homekit_update(self, zone_id: str) -> None:
-        """Handle HomeKit data update for this zone."""
         raise NotImplementedError
 
     async def async_added_to_hass(self) -> None:
@@ -229,13 +201,11 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
 
         await self._async_restore_target(self._DEFAULT_TARGET)
 
-        # Listen for zone config changes
         zone_config_manager = self.coordinator.zone_config_manager
         if zone_config_manager:
 
             @callback
             def _handle_zone_config_change(zone_id: str, key: str, value: Any) -> None:
-                """Handle zone config change."""
                 if zone_id == self._zone_id and key in ("min_temp", "max_temp", "display_temp_source"):
                     if key == "display_temp_source":
                         self._handle_coordinator_update()
@@ -248,13 +218,10 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
                     )
 
             self.async_on_remove(zone_config_manager.add_listener(_handle_zone_config_change))
-            # Initial update of temp limits
             self._update_temp_limits()
 
-        # Subscribe to external sensor state changes for real-time updates
         self._subscribe_external_sensors()
 
-        # Subscribe to HomeKit dispatcher signal for real-time sensor updates
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
@@ -269,14 +236,12 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
 
     @callback
     def _subscribe_external_sensors(self) -> None:
-        """Subscribe to external sensor state changes for real-time updates."""
         for unsub in setup_climate_external_sensor_subscription(
             self, self._zone_id, label=f"{self._SENSOR_LABEL_PREFIX}{self._zone_name}",
         ):
             self.async_on_remove(unsub)
 
     def _update_sensor_data(self, zone_data: dict[str, Any]) -> tuple[float | None, str, float | None, str]:
-        """Set current temperature and humidity with external > HomeKit > cloud priority; return both values and sources."""
         sensor_data = zone_data.get("sensorDataPoints") or {}
         cloud_temp = (sensor_data.get("insideTemperature") or {}).get("celsius")
         cloud_humidity = (sensor_data.get("humidity") or {}).get("percentage")
@@ -285,7 +250,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         ext_temp = read_external_sensor(self.hass, zcm, self._zone_id, "external_temp_sensor")
         ext_hum = read_external_sensor(self.hass, zcm, self._zone_id, "external_humidity_sensor")
 
-        # Priority chain via StateReconciler (external > homekit if fresh > cloud)
         reconciler = self.coordinator.state_reconciler
         provider = self.coordinator.homekit_provider
         if reconciler and provider and provider.is_connected:
@@ -316,7 +280,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         self._attr_current_humidity = merged_hum
         self._humidity_source = hum_source
 
-        # Track configured entity_ids for extra_state_attributes
         if zcm:
             zc = zcm.get_zone_config(self._zone_id)
             self._external_temp_sensor = zc.get("external_temp_sensor", "")
@@ -324,7 +287,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         return merged_temp, temp_source, merged_hum, hum_source
 
     async def _send_homekit_put(self, send: Callable[[], Awaitable[PutOutcome]], *, raised_msg: str) -> PutOutcome:
-        """Count, time and send one HomeKit write inside the zone's slot; a value that is not a PutOutcome comes back UNAVAILABLE."""
         self.coordinator._homekit_write_attempts += 1
         t0 = time.monotonic()
         outcome: object = PutOutcome.UNAVAILABLE
@@ -346,7 +308,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
     async def _try_homekit_write(
         self, send: Callable[[], Awaitable[PutOutcome]], *, raised_msg: str, failed_msg: str | None,
     ) -> bool:
-        """Count, time and send one HomeKit write; False (any outcome but ACCEPTED) means the caller falls back to the cloud."""
         write_tracker = self.coordinator.write_health_for(self._zone_id)
         assert write_tracker is not None  # the caller's route decision was HomeKit  # noqa: S101
         outcome = await self._send_homekit_put(send, raised_msg=raised_msg)
@@ -373,7 +334,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         value: tuple[str, float | None],
         entry: ResendEntry | None,
     ) -> None:
-        """Run one EXPIRED cloud resend once the cloud gate and the ownership check allow it; a refused write keeps Tado's reported state, and a rate limit or block holds it again."""
         entry = entry or resend_entry(self, power=value[0], celsius=value[1])
         if entry is None:
             _LOGGER.info("%s: %s EXPIRED-retry cloud resend dropped, the write ledger could not record it", label, self._zone_name)
@@ -381,7 +341,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         ledger = self.coordinator.write_ledger
         if not await ledger.gate_resend(self._zone_id, label, again, entry=entry, quota_rearmed=quota_rearmed):
             return
-        # `send` builds termination, power and temperature itself, so nothing is built while the resend is held
         try:
             await send()
         except HomeAssistantError as err:
@@ -391,7 +350,6 @@ class TadoClimateBase(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
             _LOGGER.debug("%s: %s EXPIRED-retry cloud write failed, staying on Tado's reported state", label, self._zone_name)
 
     def _schedule_cloud_verification(self) -> None:
-        """Ask the refresh handler for one verification fetch after the cloud lag."""
         handler = self.coordinator.refresh_handler
         if handler is None:
             _LOGGER.debug("%s: %s refresh handler is gone, verification not scheduled", self._entity_type, self.entity_id)

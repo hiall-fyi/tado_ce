@@ -100,6 +100,7 @@ from .helpers import (
 )
 from .quota_levels import QuotaLevels
 from .ratelimit import calculate_seconds_until_reset
+from .schedule_helpers import stored_blocks
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -125,16 +126,13 @@ def raising_network_errors() -> Iterator[None]:
     finally:
         _RAISE_NETWORK_ERRORS.reset(token)
 
-# HTTP timeout for Tado Cloud API calls (30s covers slow responses; normal < 5s)
 _API_CALL_TIMEOUT = aiohttp.ClientTimeout(total=30)
 
-# Methods safe to retry on transient 403 (idempotent)
 _RETRYABLE_METHODS = frozenset({"GET", "PUT", "DELETE"})
 _TOKEN_OUTAGE_EVENTS = frozenset({CloudEvent.TOKEN_5XX_EXHAUSTED, CloudEvent.TOKEN_TIMEOUT, CloudEvent.TOKEN_NETWORK_EXHAUSTED})
 
 
 def _finite_seconds(value: object) -> float:
-    """Return `value` as a finite non-negative float; anything else counts as 0."""
     try:
         seconds = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError, OverflowError):
@@ -147,7 +145,6 @@ def _format_reset_display(
     calculated_reset_seconds: int | None,
     fallback_reset_seconds: int,
 ) -> tuple[str | None, str | None, int]:
-    """Return `(reset_at_iso, reset_human, reset_seconds)` for sensor display."""
     if calculated_reset_seconds and calculated_reset_seconds > 0:
         hours = calculated_reset_seconds // 3600
         minutes = (calculated_reset_seconds % 3600) // 60
@@ -158,7 +155,6 @@ def _format_reset_display(
 
 
 def _detect_call_type(endpoint: str, method: str = "GET") -> int | None:
-    """Map an endpoint and HTTP method to the matching `CALL_TYPE_*` constant."""
     if endpoint == "devices":
         return CALL_TYPE_DEVICES
     if endpoint.startswith("devices/"):
@@ -207,9 +203,8 @@ class TadoApiClient(TadoAuthMixin):
         config_entry: ConfigEntry | None = None,
         cloud_health: CloudHealth | None = None,
     ) -> None:
-        """Initialise the client. `home_id` and `refresh_token` come from the entry data."""
         self._session = session
-        self._hass = hass  # Store hass for real-time config access
+        self._hass = hass
         self._access_token: str | None = None
         self._token_expiry: datetime | None = None
         self._refresh_lock = asyncio.Lock()
@@ -228,24 +223,12 @@ class TadoApiClient(TadoAuthMixin):
         return self._cloud_health
 
     async def _ensure_home_id(self) -> str | None:
-        """Return the home ID, loading from config if not injected at construction."""
         if self._home_id is None:
             config = await self._load_config()
             self._home_id = config.get("home_id")
         return self._home_id
 
     def _parse_ratelimit_headers(self, headers: dict[str, Any]) -> None:
-        """Parse Tado's `RateLimit-Policy` and `RateLimit` response headers.
-
-        Tado uses RFC 8030-style headers. On 200 responses, `t=` often
-        points to midnight UTC rather than the actual ~11:24 UTC
-        reset, and `w=86400` is the window size, not time-to-reset.
-        We clear `reset_seconds` here so save_ratelimit falls back to
-        one of the other reset strategies. Exception: if a prior 429
-        set `reset_seconds` via Retry-After (RFC 6585, reliable),
-        the `_from_429` flag preserves it across this parse and gets
-        consumed.
-        """
         policy = ""
         ratelimit = ""
         others: dict[str, Any] = {}
@@ -283,6 +266,7 @@ class TadoApiClient(TadoAuthMixin):
             }
             self._data_loader.update_cache("ratelimit_live", live)
 
+        # The header's own reset time is unreliable on 200 responses, so reset_seconds is cleared unless a 429 Retry-After set it.
         if not self._rate_limit.get("_from_429"):
             self._rate_limit.pop("reset_seconds", None)
         else:
@@ -291,18 +275,15 @@ class TadoApiClient(TadoAuthMixin):
         _LOGGER.debug("API: parsed rate limit: %s", self._rate_limit)
 
     def _seconds_until_quota_reset(self) -> int | None:
-        """Return seconds to the next quota reset from the cached snapshot, or None when it is absent or unusable."""
         cached = self._data_loader.get_cached("ratelimit") if self._data_loader is not None else None
         last_reset = cached.get("last_reset_utc") if isinstance(cached, dict) else None
         return calculate_seconds_until_reset(last_reset) if isinstance(last_reset, str) else None
 
     async def _load_ratelimit(self) -> dict[str, Any]:
-        """Load rate limit from DataLoader cache, with Store fallback."""
         if self._data_loader is not None:
             data = self._data_loader.get_cached("ratelimit")
             if data is not None and isinstance(data, dict):
                 return data
-            # Cache not yet populated, load directly from Store
             store = self._data_loader._stores.get("ratelimit")
             if store:
                 loaded = await store.async_load()
@@ -319,7 +300,6 @@ class TadoApiClient(TadoAuthMixin):
         prev_remaining: int | None,
         last_reset_utc: str | None,
     ) -> dict[str, Any]:
-        """Calculate ratelimit values from real API headers."""
         limit = real_limit
         remaining = real_remaining
         used = limit - remaining
@@ -388,7 +368,6 @@ class TadoApiClient(TadoAuthMixin):
 
     @staticmethod
     def _reset_record_lag_minutes(now_utc: datetime, prev_data: dict[str, Any]) -> int:
-        """Return the minutes since the previous save, an upper bound of how late a reset was seen."""
         updated = prev_data.get("last_updated")
         if not isinstance(updated, str):
             return 0
@@ -407,7 +386,6 @@ class TadoApiClient(TadoAuthMixin):
         last_reset_utc: str | None,
         used: int,
     ) -> tuple[int | None, str | None]:
-        """Resolve seconds-until-reset using four strategies in order of accuracy."""
         calculated: int | None = None
 
         if api_reset_seconds and api_reset_seconds > 0:
@@ -431,7 +409,6 @@ class TadoApiClient(TadoAuthMixin):
     def _reset_from_last_known(
         self, now_utc: datetime, last_reset_utc: str,
     ) -> int | None:
-        """Strategy 2: roll the last known reset forward 24 h until it lands in the future."""
         try:
             last_reset = parse_iso_datetime(last_reset_utc)
             next_reset = last_reset + timedelta(hours=24)
@@ -459,7 +436,6 @@ class TadoApiClient(TadoAuthMixin):
         used: int,
         last_reset_utc: str | None,
     ) -> tuple[int | None, str | None]:
-        """Strategy 3: derive the last reset from the current usage rate."""
         tracker = self._api_tracker
         if not tracker:
             return None, last_reset_utc
@@ -490,7 +466,6 @@ class TadoApiClient(TadoAuthMixin):
 
     @staticmethod
     def _find_first_calls_by_day(all_calls: list[dict[str, Any]]) -> dict[str, Any]:
-        """Find the earliest API call for each day from call history."""
         first_calls_by_day: dict[str, Any] = {}
         for call in all_calls:
             call_time = parse_iso_datetime(call["timestamp"])
@@ -503,10 +478,6 @@ class TadoApiClient(TadoAuthMixin):
     def _find_most_common_reset_hour(
         first_calls_by_day: dict[str, Any],
     ) -> tuple[int, int] | None:
-        """Find the most common hour from first-call-of-day data.
-
-        Returns (most_common_hour, count) or None if insufficient data.
-        """
         hour_counts: dict[int, int] = {}
         for first_call in first_calls_by_day.values():
             hour = first_call.hour
@@ -526,7 +497,6 @@ class TadoApiClient(TadoAuthMixin):
     def _average_reset_minute(
         first_calls_by_day: dict[str, Any], target_hour: int,
     ) -> int | None:
-        """Calculate average minute-of-day for calls matching the target hour."""
         minutes_in_hour = []
         for first_call in first_calls_by_day.values():
             call_hour = first_call.hour
@@ -539,7 +509,6 @@ class TadoApiClient(TadoAuthMixin):
         return sum(minutes_in_hour) // len(minutes_in_hour)
 
     def _reset_from_call_history(self, now_utc: datetime) -> int | None:
-        """Strategy 4: pick the modal first-call-of-day hour from 14 d of call history."""
         tracker = self._api_tracker
         if not tracker:
             return None
@@ -651,14 +620,12 @@ class TadoApiClient(TadoAuthMixin):
             )
 
     async def _save_ratelimit(self, data: dict[str, Any]) -> None:
-        """Persist rate-limit data through the DataLoader Store."""
         if self._data_loader is not None:
             await self._data_loader.async_update_store("ratelimit", data)
 
     async def _handle_401(
         self, method: str, endpoint: str, attempt: int,
     ) -> bool:
-        """Handle a 401, refreshing the token once for idempotent first-attempt calls."""
         endpoint = mask_api_url(endpoint)  # logged and raised below
         if method in _RETRYABLE_METHODS and attempt == 1:
             _LOGGER.debug(
@@ -690,12 +657,6 @@ class TadoApiClient(TadoAuthMixin):
     async def _handle_403(
         self, method: str, endpoint: str, attempt: int,
     ) -> bool:
-        """Retry an idempotent 403: usually a transient CDN/WAF block, not a token issue.
-
-        Only clears the token after retries are exhausted, so a
-        single transient 403 doesn't cost the user a re-auth round
-        trip on the next call.
-        """
         endpoint = mask_api_url(endpoint)  # logged and raised below
         if attempt < MAX_RETRY_ATTEMPTS:
             _LOGGER.debug(
@@ -719,7 +680,6 @@ class TadoApiClient(TadoAuthMixin):
         )
 
     async def _resolve_api_url(self, endpoint: str, full_url: str | None) -> str | None:
-        """Resolve the absolute URL: prefer `full_url` when given, else build from home ID."""
         if full_url:
             return full_url
         config = await self._load_config()
@@ -740,7 +700,6 @@ class TadoApiClient(TadoAuthMixin):
         is_safe_to_retry: bool,
         response_body: str = "",
     ) -> str:
-        """Decide how to react to a non-2xx status: `continue` / `return_none` / `return_success`."""
         endpoint = mask_api_url(endpoint)  # logged and raised below
         if status == HTTPStatus.UNAUTHORIZED:
             if await self._handle_401(method, endpoint, attempt):
@@ -752,8 +711,7 @@ class TadoApiClient(TadoAuthMixin):
                 return "continue"
             return "return_none"
 
-        # 422 Unprocessable Entity is a semantic rejection from
-        # Tado, not a server failure, so it is never retried.
+        # A 422 is a semantic rejection by Tado, not a server failure, so it is never retried.
         if status == HTTPStatus.UNPROCESSABLE_ENTITY:
             _LOGGER.warning(
                 "API: %s %s rejected by Tado (HTTP 422): %s",
@@ -762,8 +720,7 @@ class TadoApiClient(TadoAuthMixin):
             )
             return "return_none"
 
-        # DELETE-then-404 means the resource was already cleared by
-        # someone else. Treat as success so the caller doesn't retry.
+        # A DELETE answered 404 means the resource is already gone, so it counts as success.
         if status == HTTPStatus.NOT_FOUND and method == "DELETE":
             _LOGGER.debug(
                 "API: DELETE %s returned 404, resource already gone, "
@@ -813,10 +770,15 @@ class TadoApiClient(TadoAuthMixin):
         return "return_none"
 
     async def _should_retry_network_error(
-        self, attempt: int, error_type: str, method: str, endpoint: str,
+        self, attempt: int, error_type: str, method: str, endpoint: str, error: BaseException,
     ) -> bool:
-        """Sleep + return True when a network error has retries left, else log and return False."""
         endpoint = mask_api_url(endpoint)  # logged below
+        if method not in _RETRYABLE_METHODS and not isinstance(error, aiohttp.ClientConnectorError):
+            _LOGGER.warning(
+                "API: %s on %s %s, not sent again because the request may have reached Tado",
+                error_type, method, endpoint,
+            )
+            return False
         if attempt < MAX_RETRY_ATTEMPTS:
             delay = retry_delay(attempt)
             _LOGGER.debug(
@@ -837,14 +799,13 @@ class TadoApiClient(TadoAuthMixin):
         method: str,
         url: str,
         token: str,
-        data: dict[str, Any] | None,
+        data: dict[str, Any] | list[dict[str, Any]] | None,
         success_statuses: set[int | HTTPStatus],
         parse_ratelimit: bool,
         attempt: int,
         tracker: APICallTracker | None,
         call_type: int | None,
     ) -> tuple[dict[str, Any] | None, bool, int]:
-        """Execute a single API attempt. Returns (result, should_continue, status)."""
         async with self._session.request(
             method, url,
             headers={"Authorization": f"Bearer {token}"},
@@ -864,8 +825,7 @@ class TadoApiClient(TadoAuthMixin):
             try:
                 response_body = await resp.text()
             except Exception:
-                # Body read is diagnostic-only; the outer error path logs
-                # the request status, so an empty body is acceptable.
+                # Body read is diagnostic-only: the outer error path logs the status, so an empty body is acceptable.
                 response_body = ""
 
             if resp.status == HTTPStatus.TOO_MANY_REQUESTS:
@@ -891,7 +851,6 @@ class TadoApiClient(TadoAuthMixin):
     def _checked(
         self, result: dict[str, Any] | None, schema: ResponseSchema | None,
     ) -> dict[str, Any] | None:
-        """Return `result` if it has the expected shape, else warn once per label and return None."""
         if schema is None or result is None:
             return result
         try:
@@ -909,7 +868,6 @@ class TadoApiClient(TadoAuthMixin):
         return result
 
     def _note_rest_result(self, checked: dict[str, Any] | None, method: str, status: int) -> None:
-        """Write a REST success (2xx with a valid body) or an exhausted retried 5xx to CloudHealth."""
         if checked is not None and 200 <= status < 300:
             self.note_cloud(CloudEvent.REST_SUCCESS)
         elif checked is None and status >= HTTPStatus.INTERNAL_SERVER_ERROR and method in _RETRYABLE_METHODS:
@@ -919,21 +877,14 @@ class TadoApiClient(TadoAuthMixin):
         self,
         endpoint: str,
         method: str = "GET",
-        data: dict[str, Any] | None = None,
+        data: dict[str, Any] | list[dict[str, Any]] | None = None,
         parse_ratelimit: bool = True,
         full_url: str | None = None,
         extra_success_statuses: frozenset[int] | None = None,
         schema: ResponseSchema | None = None,
         raise_network_errors: bool = False,
     ) -> dict[str, Any] | None:
-        """Authenticated request with transient-403 retry on idempotent methods.
-
-        GET / PUT / DELETE retry on 403 (typically a CDN / WAF block).
-        POST never retries, being non-idempotent. A 401 on the first
-        attempt of an idempotent method triggers a single token
-        refresh + retry; on POST or subsequent attempts it's a hard
-        failure.
-        """
+        """Authenticated request: GET / PUT / DELETE retry transient failures, POST is only sent again after a failed connection."""
         url = await self._resolve_api_url(endpoint, full_url)
         if url is None:
             return None
@@ -974,10 +925,10 @@ class TadoApiClient(TadoAuthMixin):
                 if rest:
                     self._note_rest_result(checked, method, status)
                 return checked
-            except (TimeoutError, aiohttp.ClientError):
+            except (TimeoutError, aiohttp.ClientError) as exc:
                 # A 200 with a non-JSON content type (ContentTypeError) is a ClientError too: it counts as an unreachable answer
-                if not await self._should_retry_network_error(attempt, "network error", method, log_endpoint):
-                    if rest:
+                if not await self._should_retry_network_error(attempt, "network error", method, log_endpoint, exc):
+                    if rest and attempt >= MAX_RETRY_ATTEMPTS:
                         self.note_cloud(CloudEvent.REST_NETWORK_EXHAUSTED)
                     # A caller that must tell an unknown outcome from a refusal asks for the error.
                     if raise_network_errors or _RAISE_NETWORK_ERRORS.get() is asyncio.current_task():
@@ -988,9 +939,7 @@ class TadoApiClient(TadoAuthMixin):
                     self.note_cloud(CloudEvent.REST_401_SECOND)
                 raise
             except TadoRateLimitError as exc:
-                # Quota exhaustion must reach the coordinator dispatch
-                # (repair issue + retry-after backoff) and the background
-                # write dispatcher. Never collapse to a None return.
+                # Quota exhaustion must reach the coordinator dispatch and the background write dispatcher, never collapse to None.
                 if rest:
                     self.note_cloud(
                         CloudEvent.REST_429,
@@ -1004,10 +953,10 @@ class TadoApiClient(TadoAuthMixin):
                     self.note_cloud(CloudEvent.REST_403_PERSISTENT)
                 raise
             except TadoSyncError:
-                # Transient sync errors are the coordinator's to classify;
-                # swallowing here would mislabel them as a generic failure.
+                # Transient sync errors are the coordinator's to classify, so they are not swallowed here.
                 raise
             except Exception:
+                # Broad on purpose: an unknown failure abandons this one call and the next poll retries it.
                 _LOGGER.warning(
                     "API: unexpected error on %s %s, call abandoned, "
                     "next poll will retry",
@@ -1021,26 +970,18 @@ class TadoApiClient(TadoAuthMixin):
     async def _graphql_call(
         self, query: str, variables: dict[str, Any],
     ) -> dict[str, Any] | None:
-        """POST a query/mutation to Tado's GraphQL gateway; returns `data`, or None on failure.
-
-        Reuses `api_call`'s auth/retry handling via `full_url`. Rate-limit
-        header parsing is off: the tracked quota belongs to `my.tado.com`,
-        and a gateway response parsed into it would clear the reset time a
-        prior 429 left there. GraphQL returns HTTP 200 even on failure, so a non-empty top-level
-        `errors` array is treated as failure here; a mutation's own
-        `success`/`failureReason` is the caller's to interpret, since only
-        the caller knows the field name.
-        """
         result = await self.api_call(
             "graphql",
             method="POST",
             data={"query": query, "variables": variables},
+            # The tracked quota belongs to my.tado.com, and parsing a gateway response would clear the reset time a prior 429 left.
             parse_ratelimit=False,
             full_url=TADO_GRAPHQL_API,
         )
         if result is None:
             return None
 
+        # GraphQL answers HTTP 200 even on failure, so a non-empty top-level errors array counts as the failure.
         errors = result.get("errors")
         if errors:
             _LOGGER.warning(
@@ -1076,8 +1017,8 @@ class TadoApiClient(TadoAuthMixin):
         )
         return result
 
-    async def set_device_offset(self, serial: str, offset: float) -> bool:
-        """Write `offset` to the device, rejecting out-of-range values without an API call."""
+    async def set_device_offset(self, serial: str, offset: float, *, raise_network_errors: bool = False) -> bool:
+        """Write `offset` to the device, rejecting out-of-range values without an API call; optionally raise when the outcome is unknown."""
         if not is_valid_device_offset(offset):
             _LOGGER.warning(
                 "API: refusing to write offset %s°C to device %s, "
@@ -1091,6 +1032,7 @@ class TadoApiClient(TadoAuthMixin):
             method="PUT",
             data={"celsius": offset},
             full_url=url,
+            raise_network_errors=raise_network_errors,
         )
         if result is not None:
             _LOGGER.debug(
@@ -1100,14 +1042,15 @@ class TadoApiClient(TadoAuthMixin):
             return True
         return False
 
-    async def set_child_lock(self, serial: str, enabled: bool) -> bool:
-        """Enable or disable the device's child lock."""
+    async def set_child_lock(self, serial: str, enabled: bool, *, raise_network_errors: bool = False) -> bool:
+        """Enable or disable the device's child lock; optionally raise when the outcome is unknown."""
         url = f"{API_ENDPOINT_DEVICES}/{serial}/childLock"
         result = await self.api_call(
             f"devices/{serial}/childLock",
             method="PUT",
             data={"childLockEnabled": enabled},
             full_url=url,
+            raise_network_errors=raise_network_errors,
         )
         if result is not None:
             state_str = "enabled" if enabled else "disabled"
@@ -1135,39 +1078,53 @@ class TadoApiClient(TadoAuthMixin):
         )
         return result is not None
 
-    async def delete_zone_overlay(self, zone_id: str) -> bool:
-        """Delete the zone's overlay so the schedule resumes."""
+    async def delete_zone_overlay(self, zone_id: str, *, raise_network_errors: bool = False) -> bool:
+        """Delete the zone's overlay so the schedule resumes; optionally raise when the outcome is unknown."""
         result = await self.api_call(
             f"zones/{zone_id}/overlay",
             method="DELETE",
+            raise_network_errors=raise_network_errors,
         )
         return result is not None
 
     async def get_heating_circuits(self) -> list[dict[str, Any]] | None:
-        """Return the home's boiler heating circuits.
-
-        GET /homes/{id}/heatingCircuits. Each item carries a stable ``number``
-        (identity / write key) and a ``driverShortSerialNo`` (display). Returns
-        None when the fetch failed or the response was malformed, so the caller
-        keeps its previous list; a home with no circuits returns an empty list.
-        """
+        """Return the home's boiler heating circuits, an empty list when there are none, or None when the fetch failed or was malformed."""
         result = await self.api_call("heatingCircuits", schema=HEATING_CIRCUITS)
         return result if isinstance(result, list) else None
 
     async def get_zone_control(self, zone_id: str) -> dict[str, Any] | None:
-        """Return a zone's control block (carries ``heatingCircuit``), or None when the fetch failed.
-
-        GET /zones/{id}/control.
-        """
+        """Return a zone's control block, or None when the fetch failed."""
         result = await self.api_call(f"zones/{zone_id}/control", schema=ZONE_CONTROL)
         return result if isinstance(result, dict) else None
 
-    async def set_zone_heating_circuit(self, zone_id: str, circuit_number: int | None) -> bool:
+    async def set_zone_heating_circuit(
+        self, zone_id: str, circuit_number: int | None, *, raise_network_errors: bool = False,
+    ) -> bool:
         """Reassign a zone to a boiler circuit (None unassigns it); True when Tado accepted the PUT."""
         result = await self.api_call(
             f"zones/{zone_id}/control/heatingCircuit",
             method="PUT",
             data={"circuitNumber": circuit_number},
+            raise_network_errors=raise_network_errors,
+        )
+        return result is not None
+
+    async def get_zone_active_timetable(self, zone_id: str) -> dict[str, Any] | None:
+        """Return the zone's active timetable answer, or None when it is lost, empty or has no usable id."""
+        active = await self.api_call(f"zones/{zone_id}/schedule/activeTimetable", schema=ACTIVE_TIMETABLE)
+        if not isinstance(active, dict):
+            return None
+        timetable_id = active.get("id")
+        if isinstance(timetable_id, bool) or not (isinstance(timetable_id, int) or (isinstance(timetable_id, str) and timetable_id.isdigit())):
+            return None
+        return active
+
+    async def set_zone_schedule_blocks(self, zone_id: str, day_type: str, blocks: list[dict[str, Any]], timetable_id: int | str) -> bool:
+        """Replace one day type of the given timetable with the given blocks; True when Tado accepted the PUT."""
+        result = await self.api_call(
+            f"zones/{zone_id}/schedule/timetables/{timetable_id}/blocks/{day_type}",
+            method="PUT",
+            data=stored_blocks(day_type, blocks),
         )
         return result is not None
 
@@ -1205,9 +1162,7 @@ class TadoApiClient(TadoAuthMixin):
         }
         day_types = day_types_map.get(timetable_type, ["MONDAY_TO_SUNDAY"])
 
-        # A failed or non-list GET is recorded in the sibling `failed_days`
-        # list, not inside blocks_by_day: every consumer reads each day's
-        # value as a plain list of blocks.
+        # A failed or non-list GET goes in failed_days, not blocks_by_day, because every consumer reads each day's value as a list of blocks.
         blocks_by_day: dict[str, Any] = {}
         failed_days: list[str] = []
         for day_type in day_types:
@@ -1246,11 +1201,7 @@ class TadoApiClient(TadoAuthMixin):
         return False
 
     async def delete_presence_lock(self) -> bool:
-        """Delete the presence lock so geofencing resumes (Auto mode).
-
-        422 means the presence lock didn't exist (already in Auto
-        mode), so we treat that as success rather than an error.
-        """
+        """Delete the presence lock so geofencing resumes; a 422, meaning no lock existed, counts as success."""
         result = await self.api_call(
             "presenceLock",
             method="DELETE",
@@ -1267,7 +1218,6 @@ class TadoApiClient(TadoAuthMixin):
     async def _sync_and_save(
         self, endpoint: str, file_key: str, label: str, schema: ResponseSchema | None = None,
     ) -> Any:
-        """Fetch an API endpoint and persist the response to its Store key."""
         data = await self.api_call(endpoint, schema=schema)
         if data:
             if self._data_loader is not None:
@@ -1280,7 +1230,6 @@ class TadoApiClient(TadoAuthMixin):
         plan: FetchPlan,
         results: dict[str, ItemResult] | None = None,
     ) -> dict[str, ItemResult]:
-        """Run the planned weather, home-state and frequent mobile-device fetches and report each."""
         results = {} if results is None else results
         if plan.has(KIND_WEATHER):
             weather = await self._sync_and_save("weather", "weather", "weather data", WEATHER)
@@ -1311,7 +1260,6 @@ class TadoApiClient(TadoAuthMixin):
         plan: FetchPlan,
         results: dict[str, ItemResult] | None = None,
     ) -> dict[str, ItemResult]:
-        """Run the planned full-sync group in order and report a result for every planned item."""
         results = {} if results is None else results
         planned = [i.kind for i in plan.items if i.group == GROUP_FULL_SYNC]
         if not planned:
@@ -1341,9 +1289,7 @@ class TadoApiClient(TadoAuthMixin):
                 )
 
         if plan.has(KIND_DEVICES):
-            # Home device list: carries each device's connectionState, incl. the
-            # Internet Bridge's own online flag. The only cloud source for a
-            # standalone bridge's state (it isn't in a heating zone).
+            # The home device list carries each device's connectionState, the only cloud source for a standalone bridge, which sits in no heating zone.
             home_devices = await self._sync_and_save("devices", "home_devices", "home devices", HOME_DEVICES)
             results[KIND_DEVICES] = ItemResult(KIND_DEVICES, home_devices is not None, 1)
             if home_devices:
@@ -1387,7 +1333,6 @@ class TadoApiClient(TadoAuthMixin):
         zones_info: list[dict[str, Any]],
         svc_schedule_zone_ids: frozenset[str],
     ) -> FetchTally:
-        """Fetch SVC zones' schedules even with Schedule Calendar off, gated per zone on the live quota; calls counts zones tried."""
         if self._data_loader is None:
             return FetchTally(0, 0)
 
@@ -1412,7 +1357,7 @@ class TadoApiClient(TadoAuthMixin):
             if isinstance(existing, dict) and existing.get("blocks"):
                 today_types = _today_day_types(existing.get("type", "ONE_DAY"))
                 if not any(schedule_day_failed(existing, dt) for dt in today_types):
-                    continue  # a cache hit that isn't failing for today
+                    continue
 
             remaining = self._rate_limit.get("remaining")
             if levels.svc_zone_deferred(remaining):
@@ -1439,9 +1384,7 @@ class TadoApiClient(TadoAuthMixin):
                 refusal = err
                 break
             except Exception:
-                # Broad on purpose: one zone's failure (rate limit, network
-                # blip, auth hiccup) must not abort the loop for the other
-                # SVC zones or anything already fetched earlier this cycle.
+                # Broad on purpose: one zone's failure must not abort the loop for the other SVC zones or anything fetched earlier this cycle.
                 _LOGGER.warning(
                     "API: SVC schedule fetch for %s failed, will retry "
                     "next full sync",
@@ -1460,15 +1403,13 @@ class TadoApiClient(TadoAuthMixin):
                 "failed_days": schedule_data.get("failed_days") or [],
             }
 
-            if self._hass is not None:
-                self._hass.bus.async_fire(
-                    f"{DOMAIN}_schedule_updated",
-                    {"zone_id": zone_id, "zone_name": zone_name},
-                )
-
         removed = _unlisted_zone_ids(self._data_loader.get_cached("schedules"), zones_info)
         if fetched or removed:
             await self._data_loader.async_merge_store("schedules", fetched, removed)
+        # After the merge: the calendar reads the cache when the event arrives.
+        if self._hass is not None:
+            for zone_id, entry in fetched.items():
+                self._hass.bus.async_fire(f"{DOMAIN}_schedule_updated", {"zone_id": zone_id, "zone_name": entry["name"]})
         if refusal is not None:
             raise refusal
         return FetchTally(attempted, len(fetched), frozenset(fetched))
@@ -1476,7 +1417,6 @@ class TadoApiClient(TadoAuthMixin):
     async def _sync_heating_circuits(
         self, zones_info: list[dict[str, Any]], *, circuits: bool = True, control: bool = True,
     ) -> tuple[bool, FetchTally]:
-        """Refresh the circuit list and each heating zone's circuit; return (list fetched, per-zone control tally)."""
         if self._data_loader is None:
             return False, FetchTally(0, 0)
         listed = False
@@ -1501,7 +1441,6 @@ class TadoApiClient(TadoAuthMixin):
         return listed, FetchTally(len(heating_ids), len(fetched), frozenset(fetched))
 
     def _holds_back_empty_zone_reply(self, zones_data: dict[str, Any]) -> bool:
-        """Return True for an empty zone reply that should be treated as a failed fetch."""
         key = getattr(self._config_entry, "entry_id", None) or self._home_id or "default"
         if zones_data.get("zoneStates"):
             _EMPTY_ZONE_REPLIES[key] = 0
@@ -1596,7 +1535,6 @@ class TadoApiClient(TadoAuthMixin):
     async def _read_offsets(
         self, zones_info: list[Any], target_zone_id: str | None = None,
     ) -> FetchTally:
-        """Merge fresh device offsets (one zone or all) into the store and tally the reads."""
         offsets: dict[str, float] = {}
         calls_made = 0
 
@@ -1645,7 +1583,6 @@ class TadoApiClient(TadoAuthMixin):
     async def _sync_zone_capabilities(
         self, zones_info: list[Any], force_zone_ids: set[str] | None = None,
     ) -> FetchTally:
-        """Cache AC and hot-water capabilities for zones not cached or forced, merging into the store; tally the fetches."""
         cached_raw = (
             self._data_loader.get_cached("zone_capabilities")
             if self._data_loader is not None else None
@@ -1689,7 +1626,6 @@ class TadoApiClient(TadoAuthMixin):
     async def _sync_early_start(
         self, zones_info: list[Any], force_zone_ids: set[str] | None = None,
     ) -> FetchTally:
-        """Cache each heating zone's Early Start setting for zones not cached or forced, merging into the store; tally the fetches."""
         cached_raw = (
             self._data_loader.get_cached("early_start")
             if self._data_loader is not None else None
@@ -1728,11 +1664,8 @@ class TadoApiClient(TadoAuthMixin):
         return tally
 
     async def add_meter_reading(self, reading: int, date: str | None = None) -> bool:
-        """Submit a meter reading via GraphQL (non-idempotent: no retry on failure).
-
-        Tado's legacy REST `meterReadings` endpoint now rejects writes with
-        a 403; this mirrors the mutation the app itself uses.
-        """
+        """Submit a meter reading via GraphQL (non-idempotent: not sent again after a lost answer)."""
+        # The legacy REST meterReadings endpoint rejects writes with a 403, so this sends the mutation the Tado app uses
         if not date:
             try:
                 date = dt_util.now().strftime("%Y-%m-%d")
@@ -1763,17 +1696,12 @@ class TadoApiClient(TadoAuthMixin):
         return False
 
     async def identify_device(self, device_serial: str) -> bool:
-        """Send an identify command via GraphQL (it flashes the device's LED).
-
-        Supersedes the legacy REST identify endpoint. Addresses the device
-        by a composite id, `{home_id}:PRE_LINE_X:{serial}` — empirically
-        observed on TRVs, not documented by Tado; unverified for other
-        device types.
-        """
+        """Send an identify command through GraphQL that flashes the device's LED."""
         home_id = await self._ensure_home_id()
         if not home_id:
             return False
 
+        # The composite id was observed on TRVs, is not documented by Tado, and is unverified for other device types.
         device_id = f"{home_id}:PRE_LINE_X:{device_serial}"
         data = await self._graphql_call(
             "mutation IdentifyDevice($deviceId: ID!) { identifyDevice(deviceId: $deviceId) "
@@ -1819,7 +1747,7 @@ class TadoApiClient(TadoAuthMixin):
                     "temperature": {"celsius": temperature},
                 },
             }
-        else:  # off
+        else:
             payload = {
                 "type": "HEATING",
                 "autoAdjust": False,
@@ -1840,7 +1768,7 @@ class TadoApiClient(TadoAuthMixin):
 
 
     async def activate_open_window(self, zone_id: str) -> bool:
-        """POST `state/openWindow/activate` for one zone (non-idempotent: no retry)."""
+        """POST `state/openWindow/activate` for one zone (non-idempotent: not sent again after a lost answer)."""
         result = await self.api_call(
             f"zones/{zone_id}/state/openWindow/activate",
             method="POST",
@@ -1857,14 +1785,12 @@ class TadoApiClient(TadoAuthMixin):
 
 
 def _unlisted_zone_ids(live: object, zones_info: list[Any]) -> list[str]:
-    """Return the cached zone ids absent from this sync's zone list; none on an empty list."""
     listed = frozenset(str(zone.get("id")) for zone in zones_info)
     return unlisted_zone_keys(live, listed) if listed and isinstance(live, dict) else []
 
 
 def _today_day_types(timetable_type: str) -> list[str]:
-    """Return the day_type keys whose blocks could cover today, for this timetable."""
-    weekday = dt_util.now().weekday()  # Monday=0 .. Sunday=6
+    weekday = dt_util.now().weekday()
     if timetable_type == "SEVEN_DAY":
         return [DAY_TYPES["SEVEN_DAY"][weekday]]
     if timetable_type == "THREE_DAY":

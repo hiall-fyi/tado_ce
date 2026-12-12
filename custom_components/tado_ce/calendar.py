@@ -1,11 +1,4 @@
-"""Tado CE calendar platform: read-only heating schedule view per zone.
-
-One calendar entity per HEATING zone, showing the cloud-side
-schedule blocks as `CalendarEvent`s. Schedules rarely change, so
-the platform serves cached values aggressively to avoid burning
-API quota on every entry-setup retry: a stale schedule is
-strictly better than no calendar.
-"""
+"""Tado CE calendar platform: read-only heating schedule view per zone."""
 
 from __future__ import annotations
 
@@ -29,9 +22,12 @@ from .device_manager import hub_parent_kwargs
 from .entity_registry import ENTITY_REGISTRY
 from .exceptions import TadoAuthError, TadoBlockedError, TadoRateLimitError
 from .quota_levels import QuotaLevels
+from .schedule_helpers import is_clock_time
+from .zone_entity_adder import start_zone_entity_adder
 
 if TYPE_CHECKING:
     from homeassistant.core import Event
+    from homeassistant.helpers.entity import Entity
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
     from .coordinator import TadoConfigEntry, TadoDataUpdateCoordinator
@@ -55,12 +51,7 @@ DAY_TYPE_TO_WEEKDAYS = {
 
 
 def schedule_fetch_budget(ratelimit_data: dict[str, Any]) -> int:
-    """Return how many API calls this setup run may spend filling the schedule cache.
-
-    Two terms: spend down to the reserve that pauses polling, and never more
-    than a fraction of a day's allowance in one run, since a large SEVEN_DAY
-    home would otherwise fetch 72 calls at once.
-    """
+    """Return how many API calls this setup run may spend filling the schedule cache."""
     levels = QuotaLevels(QuotaLevels.normalise_limit(ratelimit_data.get("limit")))
     return levels.schedule_budget(ratelimit_data.get("remaining"))
 
@@ -89,18 +80,30 @@ async def async_setup_entry(
     """Set up Tado CE calendar entities."""
     coordinator = entry.runtime_data
     data_loader = coordinator.data_loader
-    home_id = coordinator.home_id
     zones_info = await hass.async_add_executor_job(data_loader.load_zones_info_file)
 
+    calendars: list[Entity] = []
     if not zones_info:
         _LOGGER.warning(
             "Calendar: no zones available, calendar entities will "
             "be created after the next successful zone fetch",
         )
-        return
+    else:
+        calendars = await _async_build_calendars(coordinator, zones_info, None)
+        async_add_entities(calendars)
 
-    # Cached schedules are reused aggressively, see module
-    # docstring for the quota / staleness trade-off.
+    start_zone_entity_adder(
+        hass, entry, coordinator, async_add_entities,
+        lambda ids: _async_build_calendars(coordinator, data_loader.load_zones_info_file() or [], ids), "Calendar", calendars,
+        update_before_add=False,
+    )
+
+
+async def _async_build_calendars(
+    coordinator: TadoDataUpdateCoordinator, zones_info: list[Any], zone_ids: frozenset[str] | None,
+) -> list[Entity]:
+    data_loader = coordinator.data_loader
+    home_id = coordinator.home_id
     client = coordinator.api_client
     cached_schedules = data_loader.load_schedules_file() or {}
 
@@ -113,23 +116,29 @@ async def async_setup_entry(
     cached_hits = 0
     fetched = 0
     skipped_low_quota = 0
+    refused = False
 
     for zone_data in zones_info:
         zone_id = str(zone_data.get("id", ""))
         zone_name = zone_data.get("name", f"Zone {zone_id}")
         zone_type = zone_data.get("type")
 
-        if zone_type != "HEATING":
+        if zone_type != "HEATING" or (zone_ids is not None and zone_id not in zone_ids):
             continue
 
         cached = cached_schedules.get(zone_id)
-        if cached:
+        if not isinstance(cached, dict):
+            cached = None
+        if cached and cached.get("blocks"):
             schedules[zone_id] = cached
             cached_hits += 1
             continue
+        if cached:
+            schedules[zone_id] = cached
+        if refused:
+            continue
 
-        # Worst case up front: the real cost is only known once the call
-        # returns the timetable type.
+        # Worst case up front: the real cost is only known once the call returns the timetable type.
         if call_budget < MAX_SCHEDULE_FETCH_CALLS:
             skipped_low_quota += 1
             continue
@@ -148,14 +157,15 @@ async def async_setup_entry(
                 fetched += 1
                 call_budget -= len(DAY_TYPES.get(schedule_type, DAY_TYPES["ONE_DAY"]))
         except (TadoAuthError, TadoRateLimitError, TadoBlockedError):
-            # The cloud is refusing us: the remaining zones fill on the next setup instead of re-hitting it.
+            # After a refusal no further fetch is made, the remaining zones are added only from their cached schedules.
             _LOGGER.warning(
                 "Calendar: Tado refused the schedule fetch for %s, the remaining "
-                "zones will be fetched on the next setup",
+                "zones without a cached schedule will be fetched on the next setup",
                 zone_name,
             )
-            break
+            refused = True
         except Exception:
+            # Broad on purpose: a calendar is an optional feature, one zone failing is skipped and the next setup retries it.
             _LOGGER.warning(
                 "Calendar: schedule fetch for %s failed, zone "
                 "will be retried on the next setup",
@@ -173,7 +183,6 @@ async def async_setup_entry(
         len(schedules), cached_hits, fetched, skipped_low_quota,
     )
 
-    # One line per run, not per zone: the recovery is the same for all of them.
     if skipped_low_quota:
         _LOGGER.warning(
             "Calendar: %d zone(s) have no schedule yet, this setup run's "
@@ -183,27 +192,17 @@ async def async_setup_entry(
             skipped_low_quota, starting_budget,
         )
 
-    # Create calendar entity for each zone
-    calendars = []
-    for zone_id, schedule in schedules.items():
-        calendars.append(
-            TadoZoneScheduleCalendar(
-                coordinator,
-                zone_id,
-                schedule["name"],
-                schedule,
-                home_id,
-            ),
-        )
-
-    async_add_entities(calendars)
+    return [
+        TadoZoneScheduleCalendar(coordinator, zone_id, schedule["name"], schedule, home_id)
+        for zone_id, schedule in schedules.items()
+    ]
 
 
 class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], CalendarEntity):
     """Read-only calendar surfacing one heating zone's schedule blocks as events."""
 
     _attr_has_entity_name = True
-    _attr_supported_features = 0  # Read-only
+    _attr_supported_features = 0
 
     def __init__(
         self,
@@ -225,18 +224,11 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
         self._attr_device_info = get_schedule_device_info(home_id)
 
     async def async_added_to_hass(self) -> None:
-        """Listen for the Refresh Schedule button's bus event.
-
-        Bus events fire outside the coordinator's poll cycle.
-        The dedicated listener is how the Refresh Schedule
-        button asks the calendar to reload without forcing a
-        full integration refresh.
-        """
+        """Reload this zone's schedule when a schedule-updated bus event names it."""
         await super().async_added_to_hass()
 
         @callback
         def _handle_schedule_update(event: Event) -> None:
-            """Reload this zone when the Refresh Schedule button fires."""
             event_zone_id = event.data.get("zone_id")
             if event_zone_id == self._zone_id:
                 _LOGGER.debug(
@@ -251,13 +243,9 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
         )
 
     async def _async_reload_schedule(self) -> None:
-        """Pull the latest schedule for this zone from the DataLoader cache."""
         try:
-            # Cache is populated write-through by the Refresh
-            # Schedule button, so this read sees the freshest data
-            # without an extra API call.
             cached = self.coordinator.data_loader.get_cached("schedules")
-            if cached and isinstance(cached, dict) and self._zone_id in cached:
+            if isinstance(cached, dict) and isinstance(cached.get(self._zone_id), dict):
                 self._schedule = cached[self._zone_id]
                 _LOGGER.debug(
                     "Calendar: zone %s schedule reloaded from cache",
@@ -270,6 +258,7 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
                 self.async_write_ha_state()
 
         except Exception:
+            # Broad on purpose: a calendar is an optional feature, a failed reload keeps the previous schedule until the next refresh.
             _LOGGER.warning(
                 "Calendar: zone %s schedule reload failed, keeping "
                 "the previous schedule until the next refresh",
@@ -279,11 +268,11 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
 
     @property
     def event(self) -> CalendarEvent | None:
-        """Return today's current or next schedule block, read from the cached schedule at each state write."""
+        """Return the current or next schedule block, today's or tomorrow's, read from the cached schedule at each state write."""
         now = dt_util.now()
         today = now.date()
         try:
-            events = self._events_between(today, today + timedelta(days=1))
+            events = self._events_between(today, today + timedelta(days=2))
         except (ValueError, TypeError):
             # Runs in every state write, so a malformed Tado block must not stop the entity updating.
             _LOGGER.debug(
@@ -299,10 +288,11 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
         return None
 
     def _events_between(self, start_date: date, end_date: date) -> list[CalendarEvent]:
-        """Render the schedule blocks of each day from start_date up to end_date as events."""
         events = []
         timetable_type = self._schedule.get("type", "ONE_DAY")
-        blocks_by_day = self._schedule.get("blocks") or {}
+        blocks_by_day = self._schedule.get("blocks")
+        if not isinstance(blocks_by_day, dict):
+            blocks_by_day = {}
 
         current = start_date
         while current < end_date:
@@ -333,30 +323,35 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
         timetable_type: str,
         blocks_by_day: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Pick the schedule blocks defined for this weekday under the timetable."""
         day_types = DAY_TYPES.get(timetable_type, ["MONDAY_TO_SUNDAY"])
 
         for day_type in day_types:
             weekdays = DAY_TYPE_TO_WEEKDAYS.get(day_type, [])
             if weekday in weekdays:
-                return blocks_by_day.get(day_type) or []
+                day_blocks = blocks_by_day.get(day_type)
+                if not isinstance(day_blocks, list):
+                    return []
+                return [block for block in day_blocks if isinstance(block, dict)]
 
         return []
 
     def _block_to_event(self, block: dict[str, Any], event_date: date) -> CalendarEvent | None:
-        """Render a single schedule block as a `CalendarEvent`, or None to skip it."""
         start_time = block.get("start", "00:00")
         end_time = block.get("end", "00:00")
-        setting = block.get("setting") or {}
+        setting = block.get("setting")
+        setting = setting if isinstance(setting, dict) else {}
 
-        # OFF blocks are explicit "no heating" gaps in the schedule,
-        # so they shouldn't appear as events on the calendar.
+        # OFF blocks are explicit no-heating gaps, so they are not shown as events.
         power = setting.get("power", "OFF")
         if power != "ON":
             return None
 
-        temp = setting.get("temperature") or {}
-        if not temp:
+        temp = setting.get("temperature")
+        if not isinstance(temp, dict) or not temp:
+            return None
+
+        if not (is_clock_time(start_time) and is_clock_time(end_time)):
+            _LOGGER.debug("Calendar: zone %s has a block with no readable start or end, skipped", self._zone_name)
             return None
 
         start_h, start_m = map(int, start_time.split(":"))
@@ -365,10 +360,7 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
         tz = dt_util.get_default_time_zone()
         start_dt = datetime(event_date.year, event_date.month, event_date.day, start_h, start_m, tzinfo=tz)
 
-        if end_time == "00:00" and start_time != "00:00":
-            # Tado encodes "ends at midnight" as 00:00 on the same
-            # day, which would compute as an empty interval, so clamp
-            # to 23:59:59 instead.
+        if end_time == "00:00":
             end_dt = datetime(event_date.year, event_date.month, event_date.day, 23, 59, 59, tzinfo=tz)
         else:
             end_dt = datetime(event_date.year, event_date.month, event_date.day, end_h, end_m, tzinfo=tz)
@@ -376,7 +368,9 @@ class TadoZoneScheduleCalendar(CoordinatorEntity["TadoDataUpdateCoordinator"], C
         if start_dt >= end_dt:
             return None
 
-        temp_c = temp.get("celsius", 0)
+        temp_c = temp.get("celsius")
+        if isinstance(temp_c, bool) or not isinstance(temp_c, (int, float)):
+            return None
 
         return CalendarEvent(
             start=start_dt,

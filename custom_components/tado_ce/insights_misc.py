@@ -17,8 +17,6 @@ from .insights_models import (
     InsightPriority,
 )
 
-# ── Presence insights ────────────────────────────────────────────────
-
 
 def calculate_away_heating_active_insight(
     presence: str | None = None,
@@ -80,9 +78,6 @@ def calculate_home_all_off_insight(
     )
 
 
-# ── Schedule insights ────────────────────────────────────────────────
-
-
 def calculate_schedule_gap_insight(
     schedule_blocks: list[Any] | None = None,
     current_temp: float | None = None,
@@ -117,9 +112,6 @@ def calculate_schedule_gap_insight(
     )
 
 
-# ── Weather insights ─────────────────────────────────────────────────
-
-
 def calculate_weather_impact_insight(
     current_outdoor_temp: float | None = None,
     avg_outdoor_temp_7d: float | None = None,
@@ -133,8 +125,8 @@ def calculate_weather_impact_insight(
     if diff <= WEATHER_COLD_SNAP_DELTA:
         return None
 
-    # Rough estimate: each 1C drop increases heating by ~3-5%
-    impact_pct = round(diff * 4)  # ~4% per degree
+    # Rough estimate: each 1C drop raises heating demand by about 3-5%, so 4% per degree.
+    impact_pct = round(diff * 4)
 
     rec = (
         f"Cold snap: {current_outdoor_temp:.0f}\u00b0C outdoor, "

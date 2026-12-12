@@ -1,11 +1,4 @@
-"""Tado CE immediate-refresh handler: debounces rapid state changes into one poll.
-
-Calls the coordinator's `async_request_refresh()` after a brief
-debounce so several user actions in quick succession (mode change +
-target temperature + presence) collapse into a single API call
-instead of N. Rate-limit gates and an exponential backoff sit in
-front of the refresh so a degrading API can't be hammered further.
-"""
+"""Tado CE immediate-refresh handler: debounces rapid state changes into one poll."""
 
 from __future__ import annotations
 
@@ -29,19 +22,16 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Entity types that should trigger immediate refresh
 REFRESH_ENTITY_TYPES = {
-    "climate",  # Temperature and HVAC mode changes
-    "switch",  # Switch toggles
-    "water_heater",  # Hot water state changes
-    "select",  # Presence mode changes
+    "climate",
+    "switch",
+    "water_heater",
+    "select",
 }
 
 
 @dataclass
 class _VerifyGroup:
-    """Puts sharing one verification fetch: each zone's latest put time, the fetch not-before and its timer."""
-
     puts: dict[str, datetime]
     not_before: datetime
     timer: asyncio.TimerHandle | None = None
@@ -51,7 +41,6 @@ class RefreshHandler:
     """Coalesce post-action refreshes into one debounced coordinator call."""
 
     def __init__(self, coordinator: TadoDataUpdateCoordinator) -> None:
-        """Initialise the handler bound to one coordinator (one config entry)."""
         self._coordinator = coordinator
         self.hass = coordinator.hass
         self._global_last_refresh: datetime | None = None
@@ -71,10 +60,10 @@ class RefreshHandler:
         self._last_probe_at: datetime | None = None
 
     def _get_debounce_delay(self) -> float:
-        """Return the configured debounce delay in seconds, defaulting on error."""
         try:
             return float(self._coordinator.config_manager.get_refresh_debounce_seconds())
         except Exception as e:
+            # Broad on purpose: the configured delay is optional, the default debounce keeps refreshes working.
             _LOGGER.debug(
                 "Refresh: could not read debounce delay from config (%s), "
                 "using default %.0fs",
@@ -110,12 +99,10 @@ class RefreshHandler:
         self._arm_verification(group, entity_id)
 
     def _arm_verification(self, group: _VerifyGroup, entity_id: str) -> None:
-        """Arm the group timer for the time left until its wall-clock not-before."""
         remaining = max(0.0, (group.not_before - dt_util.utcnow()).total_seconds())
         group.timer = asyncio.get_running_loop().call_later(remaining, self._fire_verification, group, entity_id)
 
     def _fire_verification(self, group: _VerifyGroup, entity_id: str) -> None:
-        """Fetch when the wall clock has reached not-before, else wait the remainder."""
         group.timer = None
         if dt_util.utcnow() < group.not_before:
             # The loop clock fired ahead of the wall clock; never fetch early.
@@ -159,10 +146,10 @@ class RefreshHandler:
         return force_zone_fetch, forced_fetch
 
     async def _get_rate_limit_info(self) -> dict[str, Any]:
-        """Read the latest rate-limit snapshot from the data loader cache."""
         try:
             return self._coordinator.data_loader.load_ratelimit_file() or {}
         except Exception as e:
+            # Broad on purpose: the snapshot only informs the quota check, an unknown quota keeps the refresh working.
             _LOGGER.debug(
                 "Refresh: could not read rate-limit snapshot (%s), "
                 "treating quota as unknown",
@@ -171,13 +158,11 @@ class RefreshHandler:
         return {}
 
     async def _check_quota_available(self) -> tuple[bool, str]:
-        """Return (can_refresh, reason); refuses while the cloud holds except one probe a minute while UNREACHABLE."""
         coordinator = self._coordinator
         if coordinator.cloud_health.holds():
             if not self._probe_due(coordinator.cloud_health):
                 coordinator.mechanism_counters.count(MECH_REFRESH_PROBE, "refused")
                 return False, "cloud_held"
-            # A probe still waits for the quota like any other refresh.
             can_probe, quota_reason = await self._quota_verdict()
             if not can_probe:
                 return False, quota_reason
@@ -188,7 +173,6 @@ class RefreshHandler:
         return await self._quota_verdict()
 
     async def _quota_verdict(self) -> tuple[bool, str]:
-        """Return (can_refresh, reason) from the quota alone; fails open when quota info is missing."""
         coordinator = self._coordinator
         rl_info = await self._get_rate_limit_info()
 
@@ -201,14 +185,12 @@ class RefreshHandler:
         return True, "ok"
 
     def _probe_due(self, health: CloudHealth) -> bool:
-        """Return True when the cloud is UNREACHABLE and the last probe is a minute old."""
         if health.state is not CloudHealthState.UNREACHABLE:
             return False
         last = self._last_probe_at
         return last is None or (dt_util.utcnow() - last).total_seconds() >= BACKOFF_FLOOR_SECONDS
 
     def _get_backoff_interval(self) -> int:
-        """Return the next backoff window: exponential, capped at 5 minutes."""
         if self._consecutive_failures == 0:
             return self._min_global_interval
 
@@ -222,7 +204,6 @@ class RefreshHandler:
 
 
     async def _execute_debounced_refresh(self, reason: str, skip_debounce: bool) -> None:
-        """Run debounced refreshes until no trigger that arrived during a poll is left pending."""
         try:
             while True:
                 await self._debounced_pass(reason, skip_debounce)
@@ -236,7 +217,6 @@ class RefreshHandler:
                 self._debounce_task = None
 
     async def _debounced_pass(self, reason: str, skip_debounce: bool) -> None:
-        """Wait out the debounce, then run one refresh through the coordinator."""
         if not skip_debounce:
             delay = self._get_debounce_delay()
             await asyncio.sleep(delay)
@@ -282,6 +262,7 @@ class RefreshHandler:
             _LOGGER.debug("Refresh: coordinator refresh completed")
 
         except Exception:
+            # Broad on purpose: a failed refresh is counted with a backoff and the next debounced pass retries it.
             self._consecutive_failures += 1
             _LOGGER.warning(
                 "Refresh: coordinator refresh failed (attempt %d), "
@@ -297,12 +278,7 @@ class RefreshHandler:
         force: bool = False,
         skip_debounce: bool = False,
     ) -> bool:
-        """Schedule a debounced coordinator refresh and return False when it was refused.
-
-        `force=True` bypasses the entity-domain filter (used by buttons
-        like "Resume All Schedules"). `skip_debounce=True` runs
-        immediately, useful when the user expects an instant response.
-        """
+        """Schedule a debounced coordinator refresh; force bypasses the entity-domain filter, skip_debounce runs it at once, and False means it was refused."""
         if not force and not self.should_refresh(entity_id):
             _LOGGER.debug(
                 "Refresh: %s is not in a domain that triggers immediate refresh",

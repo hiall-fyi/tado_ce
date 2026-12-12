@@ -1,11 +1,4 @@
-"""Capture-and-restore zone state across overlay operations.
-
-Snapshots the schedule / overlay / mode that was in effect *before*
-an overlay operation (open-window mode, timer set, AC manual override
-etc.) so the user can restore it cleanly when they're done. Persists
-through HA Store, purges entries older than 24 h on load, and fires
-a restoration event after an overlay is gone for two consecutive polls.
-"""
+"""Capture and restore zone state across overlay operations."""
 
 from __future__ import annotations
 
@@ -17,41 +10,32 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .data_loader import DataLoader, make_store
 from .helpers import get_zone_states, parse_iso_datetime
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
 
     from .config_manager import ConfigurationManager
     from .coordinator import TadoDataUpdateCoordinator
-    from .data_loader import DataLoader
 
 _LOGGER = logging.getLogger(__name__)
 
-# Stale state threshold: purge captured states older than this on load
 _STALE_THRESHOLD = timedelta(hours=24)
 
-# HA Store constants
 STORE_VERSION = 1
 SAVE_DELAY = 5
 
-# Consecutive overlay=null polls a zone needs before the restoration event fires,
-# so one partial or quota-reset response does not trigger it.
+# Consecutive overlay=null polls needed before the restoration event fires, so one partial or quota-reset response does not trigger it.
 CONSECUTIVE_CLEARED_THRESHOLD = 2
 
 
 @dataclass
 class CapturedState:
-    """Snapshot of one zone's state taken before an overlay operation.
-
-    `entity_type` is one of "climate_heating", "climate_ac", or
-    "water_heater"; AC-only fields stay None for the others.
-    `overlay_type` is the Tado API enum: MANUAL / TIMER / TADO_MODE
-    or None when the zone was running its schedule.
-    """
+    """Snapshot of one zone's state taken before an overlay operation."""
 
     zone_id: str
     entity_type: str
@@ -69,7 +53,6 @@ class CapturedState:
 
 
 def _state_to_dict(state: CapturedState) -> dict[str, Any]:
-    """Serialise a CapturedState to a JSON-friendly dict."""
     return {
         "zone_id": state.zone_id,
         "entity_type": state.entity_type,
@@ -88,7 +71,6 @@ def _state_to_dict(state: CapturedState) -> dict[str, Any]:
 
 
 def _state_from_dict(data: dict[str, Any]) -> CapturedState:
-    """Restore a CapturedState from a previously-serialised dict."""
     return CapturedState(
         zone_id=data.get("zone_id", ""),
         entity_type=data.get("entity_type", ""),
@@ -107,7 +89,6 @@ def _state_from_dict(data: dict[str, Any]) -> CapturedState:
 
 
 def _make_store_key(zone_id: str, entity_type: str) -> str:
-    """Build the per-zone-per-entity-type storage key."""
     return f"{zone_id}:{entity_type}"
 
 
@@ -120,32 +101,21 @@ class StateRestoreManager:
         config_manager: ConfigurationManager,
         data_loader: DataLoader,
     ) -> None:
-        """Initialise the manager and prepare the HA Store backend."""
         self._hass = hass
         self._config_manager = config_manager
         self._data_loader = data_loader
         self._coordinator: TadoDataUpdateCoordinator | None = None
         self._captured: dict[str, CapturedState] = {}
         self._lock = asyncio.Lock()
-        # Whether a zone is treated as having an overlay: set from each poll, seeded True for loaded
-        # captures, and kept True while the zone's expiry count runs, so `on_poll_update` can detect expiry; restore, clear and forget_zone pop it once no capture of the zone remains, and clear_all empties it.
+        # Whether a zone is treated as having an overlay: seeded True for loaded captures and kept True while the zone's expiry count runs.
         self._previous_overlay_states: dict[str, bool] = {}
-        # Consecutive overlay=null polls per zone (see CONSECUTIVE_CLEARED_THRESHOLD); dropped when the
-        # overlay re-appears, the event fires, or restore, clear, clear_all or forget_zone runs.
+        # Dropped when the overlay re-appears, the event fires, or restore, clear, clear_all or forget_zone runs.
         self._consecutive_cleared: dict[str, int] = {}
-        self._store: Store[dict[str, Any]] = Store(
-            hass,
-            STORE_VERSION,
-            f"tado_ce/state_restore_{data_loader.home_id}",
-        )
+        self._store: Store[dict[str, Any]] = make_store(hass, data_loader.home_id, "state_restore", STORE_VERSION)
 
     def set_coordinator(self, coordinator: TadoDataUpdateCoordinator) -> None:
         """Wire the coordinator back-reference once it has been created."""
         self._coordinator = coordinator
-
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
 
     async def async_setup(self) -> None:
         """Load captured states from the Store, drop entries older than 24 h and arm the overlay flag of each kept one."""
@@ -153,7 +123,6 @@ class StateRestoreManager:
             raw: dict[str, Any] | list[Any] | None = await self._store.async_load()
         except (HomeAssistantError, OSError, json.JSONDecodeError) as e:
             # A corrupt storage file must not block integration setup.
-            # Same pattern as DataLoader.async_load_* auxiliary methods.
             _LOGGER.warning(
                 "State Restore: could not load persisted state (%s), "
                 "starting fresh, in-progress overlay restorations will be lost",
@@ -179,8 +148,7 @@ class StateRestoreManager:
                         purged += 1
                         continue
                 except (ValueError, TypeError):
-                    # Keep entries whose timestamps can't be parsed:
-                    # unexpected, but losing them is worse than keeping them.
+                    # An entry whose timestamp cannot be parsed is kept, because losing a capture is worse than keeping a stale one.
                     pass
             self._captured[key] = state
             # A restored capture is presumed to still have its overlay until a poll says otherwise.
@@ -197,15 +165,11 @@ class StateRestoreManager:
             self._schedule_persist()
 
     async def async_shutdown(self) -> None:
-        """Persist state to the Store before HA shutdown / config-entry unload."""
+        """Save the captured states to the Store at once, without the save delay."""
         async with self._lock:
             data = {key: _state_to_dict(state) for key, state in self._captured.items()}
         await self._store.async_save(data)
         _LOGGER.debug("State Restore: state persisted on shutdown")
-
-    # ------------------------------------------------------------------
-    # Core operations
-    # ------------------------------------------------------------------
 
     async def capture(
         self,
@@ -213,13 +177,7 @@ class StateRestoreManager:
         entity_type: str,
         source: str,
     ) -> bool:
-        """Snapshot the zone's current state, preserving any existing capture.
-
-        Returns True when a fresh snapshot was stored, False when an
-        earlier capture was kept (the original pre-overlay state wins
-        so a chain of overlay operations restores back to the
-        pre-chain state) or when there is no coordinator or zone data.
-        """
+        """Snapshot the zone's current state unless one is already captured, returning True only when a new snapshot was stored."""
         key = _make_store_key(zone_id, entity_type)
 
         async with self._lock:
@@ -298,13 +256,7 @@ class StateRestoreManager:
         zone_id: str,
         entity_type: str,
     ) -> CapturedState | None:
-        """Return the captured state without consuming it.
-
-        `handle_restore_previous_state` peeks first, attempts the cloud
-        write, and only consumes the captured state on success. An
-        HTTP 422 / network failure during the write would otherwise
-        leave the user with no retry path.
-        """
+        """Return the captured state without consuming it."""
         key = _make_store_key(zone_id, entity_type)
         async with self._lock:
             return self._captured.get(key)
@@ -320,14 +272,13 @@ class StateRestoreManager:
             self._reset_overlay_tracking(zone_id)
 
     def _reset_overlay_tracking(self, zone_id: str) -> tuple[bool | None, int | None]:
-        """Drop a zone's expiry count and, when no capture of it remains, its overlay flag; returns what was held."""
         cleared = self._consecutive_cleared.pop(zone_id, None)
         if any(c.zone_id == zone_id for c in self._captured.values()):
             return None, cleared
         return self._previous_overlay_states.pop(zone_id, None), cleared
 
     async def clear_all(self) -> None:
-        """Drop every captured state and all expiry tracking (e.g. when the home transitions Away → Home)."""
+        """Drop every captured state and all expiry tracking."""
         async with self._lock:
             # The next captures must not inherit a running expiry count or an armed overlay flag.
             self._consecutive_cleared.clear()
@@ -342,25 +293,8 @@ class StateRestoreManager:
                     count,
                 )
 
-    # ------------------------------------------------------------------
-    # Timer expiry detection (called from coordinator poll cycle)
-    # ------------------------------------------------------------------
-
     def on_poll_update(self, coordinator_data: dict[str, Any]) -> None:
-        """Fire a restoration event after a zone's overlay is gone for two consecutive polls.
-
-        Called from `coordinator._async_update_data` after each poll.
-        An overlay vanishing means the timer expired or someone
-        cleared the overlay outside HA. Either way the user is back
-        on the schedule, so the captured pre-overlay state is no
-        longer needed and we surface a restoration event.
-
-        Defensive: fires only after CONSECUTIVE_CLEARED_THRESHOLD (2)
-        consecutive polls report overlay=null. A single poll showing
-        a missing overlay can be a transient (quota-reset window
-        partial response, brief upstream blip) rather than a real
-        clear; requiring two consecutive polls filters those out.
-        """
+        """Fire a restoration event once a zone's overlay has been gone for CONSECUTIVE_CLEARED_THRESHOLD consecutive polls."""
         zone_states = get_zone_states(coordinator_data)
 
         for key, captured in list(self._captured.items()):
@@ -371,15 +305,11 @@ class StateRestoreManager:
             had_overlay = self._previous_overlay_states.get(zone_id, False)
 
             if has_overlay:
-                # Overlay re-appeared, reset the consecutive-cleared
-                # counter so transient blips don't accumulate across
-                # unrelated polls.
+                # The overlay re-appeared, so the counter restarts and transient blips do not add up across unrelated polls.
                 self._consecutive_cleared.pop(zone_id, None)
                 continue
 
             if not had_overlay:
-                # Steady-state "no overlay": not a transition we care
-                # about. Counter stays at 0.
                 continue
 
             count = self._consecutive_cleared.get(zone_id, 0) + 1
@@ -415,7 +345,6 @@ class StateRestoreManager:
         captured: CapturedState,
         zone_data: dict[str, Any] | None,
     ) -> None:
-        """Fire the `tado_ce_state_restoration_available` event for automations to consume."""
         zone_name = ""
         if zone_data:
             zone_name = zone_data.get("name", "")
@@ -432,10 +361,6 @@ class StateRestoreManager:
             },
         )
 
-    # ------------------------------------------------------------------
-    # State extraction from coordinator zone data
-    # ------------------------------------------------------------------
-
     def _extract_state(
         self,
         zone_id: str,
@@ -443,7 +368,6 @@ class StateRestoreManager:
         zone_data: dict[str, Any],
         source: str,
     ) -> CapturedState:
-        """Extract a CapturedState from the live zone-data snapshot."""
         setting = zone_data.get("setting") or {}
         overlay = zone_data.get("overlay")
         overlay_type = zone_data.get("overlayType")
@@ -455,9 +379,7 @@ class StateRestoreManager:
         if overlay and isinstance(overlay, dict):
             termination = overlay.get("termination")
 
-        # Heating zones don't carry an explicit hvac_mode field, so we
-        # derive it from power + overlay so restore() can write back
-        # the same shape the climate entity expects.
+        # A heating zone has no hvac_mode field, so it is derived from power and overlay type in the shape the climate entity expects.
         hvac_mode: str | None = None
         if entity_type in ("climate_heating", "climate_ac"):
             if entity_type == "climate_ac":
@@ -474,9 +396,7 @@ class StateRestoreManager:
         swing_mode: str | None = None
         horizontal_swing_mode: str | None = None
         if entity_type == "climate_ac":
-            # The payload field is fanLevel (modern) or fanSpeed (legacy);
-            # remember which one this unit uses so the restore writes the
-            # same key rather than guessing from the value.
+            # The payload field is fanLevel or fanSpeed; fan_key remembers which one this unit uses so the restore writes the same key.
             if setting.get("fanLevel") is not None:
                 fan_mode, fan_key = setting["fanLevel"], "fanLevel"
             elif setting.get("fanSpeed") is not None:
@@ -500,12 +420,7 @@ class StateRestoreManager:
             source=source,
         )
 
-    # ------------------------------------------------------------------
-    # Persistence helpers
-    # ------------------------------------------------------------------
-
     def _schedule_persist(self) -> None:
-        """Queue a debounced save so multiple captures coalesce into one Store write."""
         self._store.async_delay_save(
             lambda: {key: _state_to_dict(s) for key, s in self._captured.items()},
             SAVE_DELAY,

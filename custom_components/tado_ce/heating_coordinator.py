@@ -1,4 +1,4 @@
-"""Tado CE heating cycle coordinator: cross-zone analysis."""
+"""Coordinate heating cycle detection, storage and metrics for every zone."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from homeassistant.util import dt as dt_util
 
 from .heating_analyzer import HeatingCycleAnalyzer
 from .heating_detector import HeatingCycleDetector
+from .heating_models import MIN_PREHEAT_RISE
 from .heating_storage import HeatingCycleStorage
 from .helpers import mask_home_id
 from .thermal_analyzer import ThermalAnalyzer
@@ -36,7 +37,6 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
         home_id: str,
         config: HeatingCycleConfig,
     ) -> None:
-        """Initialise the coordinator (manual updates only, no polling)."""
         super().__init__(
             hass,
             _LOGGER,
@@ -54,11 +54,10 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
         self._lock = asyncio.Lock()
 
     async def async_flush_storage(self) -> None:
-        """Write queued cycle history at once (unload / reload)."""
+        """Write the queued cycle history to disk at once."""
         await self._storage.async_flush()
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Return cached zone data: DataUpdateCoordinator hook (manual updates only)."""
         return self._zone_data
 
     async def async_setup(self) -> None:
@@ -82,10 +81,11 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
                     zone_id, cycle,
                     window_days=self._config.rolling_window_days,
                 )
-                _LOGGER.debug(
-                    "Heating Cycle: zone %s cycle not resumed, last reading %s is older than the restart limit",
+                _LOGGER.info(
+                    "Heating Cycle: zone %s heating cycle was ended at start-up because its last reading (%s) is more than %d minutes old",
                     zone_id,
                     last_reading.isoformat(),
+                    RESUME_MAX_GAP.total_seconds() // 60,
                 )
                 continue
             detector = self._get_or_create_detector(zone_id)
@@ -106,7 +106,6 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
         )
 
     def _get_or_create_detector(self, zone_id: str) -> HeatingCycleDetector:
-        """Return the detector for this zone, creating one if needed."""
         if zone_id not in self._detectors:
             self._detectors[zone_id] = HeatingCycleDetector(zone_id, self._config)
         return self._detectors[zone_id]
@@ -122,7 +121,7 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
         track_cycle: bool = True,
         heating: bool | None = None,
     ) -> None:
-        """Apply a setpoint + temperature update for one zone under one lock; track_cycle=False only refreshes the cached snapshot, heating adds this tick's evidence to the active cycle."""
+        """Cache one zone's reading and, unless track_cycle is False, feed the cycle detector under the lock; heating adds this tick's evidence."""
         if timestamp is None:
             timestamp = dt_util.utcnow()
 
@@ -131,7 +130,6 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
             zone_id, target_temp, current_temp,
         )
 
-        # Cache for sensors so native_value can stay sync.
         self._zone_states[zone_id] = {
             "current_temp": current_temp,
             "target_temp": target_temp,
@@ -156,11 +154,8 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
                     "(target=%.1f°C, current=%.1f°C)",
                     zone_id, target_temp, current_temp,
                 )
-                if previous is not None and previous.interrupted:
-                    await self._storage.save_cycle(
-                        zone_id, previous,
-                        window_days=self._config.rolling_window_days,
-                    )
+            if previous is not None and detector.get_active_cycle() is None:
+                await self._storage.discard_active_cycle(zone_id)
 
             detector.on_temperature_update(current_temp, timestamp)
             detector.note_heating(heating)
@@ -186,6 +181,13 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
                     )
                 elif active_before is not None:
                     await self._storage.discard_active_cycle(zone_id)
+
+    async def on_zone_off(self, zone_id: str) -> None:
+        """End a zone's running cycle when it is turned off, in memory and in storage."""
+        async with self._lock:
+            detector = self._detectors.get(zone_id)
+            if detector is not None and detector.on_zone_off():
+                await self._storage.discard_active_cycle(zone_id)
 
     @callback
     def clear_zone_state(self, zone_id: str, *, source: str | None = None) -> None:
@@ -227,7 +229,6 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
                     await self._async_update_zone_data(zone_id)
 
     async def _async_update_zone_data(self, zone_id: str) -> None:
-        """Recompute first-order + second-order metrics for one zone, and drop the record when no completed cycle is in the window."""
         cycles = await self._storage.get_cycles(zone_id, self._config.rolling_window_days)
 
         # No completed cycle in the window: no record, so the sensors read it like a zone that never had one.
@@ -250,7 +251,7 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
             _LOGGER.debug(
                 "Heating Cycle: zone %s metrics, inertia=%.1f min, "
                 "rate=%.2f °C/h, accel=%s °C/h², approach=%s%%, "
-                "confidence=%.2f",
+                "confidence=%s",
                 zone_id,
                 metrics["inertia_time"],
                 metrics["heating_rate"],
@@ -262,16 +263,17 @@ class HeatingCycleCoordinator(DataUpdateCoordinator):
             self._zone_data[zone_id] = {
                 "inertia_time": None,
                 "heating_rate": None,
-                "confidence_score": 0.0,
+                "confidence_score": None,
                 "cycle_count": len(cycles),
                 "completed_count": len(cycles),
+                "real_cycle_count": 0,
                 "acceleration": None,
                 "approach_factor": None,
             }
             _LOGGER.debug(
-                "Heating Cycle: zone %s has only %d cycle(s), not enough "
-                "data for metrics yet",
-                zone_id, len(cycles),
+                "Heating Cycle: zone %s has %d stored cycle(s) but no metrics "
+                "yet (too few, or none that raised the room by %.1f°C)",
+                zone_id, len(cycles), MIN_PREHEAT_RISE,
             )
 
         self.async_set_updated_data(self._zone_data)

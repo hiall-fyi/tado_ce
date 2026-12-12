@@ -1,10 +1,4 @@
-"""Tado CE write-health tracker: circuit breaker for HomeKit write attempts.
-
-Standard three-state circuit-breaker pattern. CLOSED lets writes
-through, OPEN skips them after `WRITE_FAILURE_THRESHOLD` consecutive
-failures, HALF_OPEN lets writes through after the cooldown or a bridge
-reconnect until a verdict: a success closes it, a failure re-opens it.
-"""
+"""Circuit breaker for HomeKit write attempts."""
 
 from __future__ import annotations
 
@@ -29,7 +23,6 @@ class WriteHealthTracker:
     """Track consecutive HomeKit write failures and gate further attempts."""
 
     def __init__(self, zone_id: str | None = None) -> None:
-        """Start with a closed circuit and zero recorded failures."""
         self._zone_id = zone_id
         self._consecutive_failures: int = 0
         self._circuit_opened_at: float | None = None

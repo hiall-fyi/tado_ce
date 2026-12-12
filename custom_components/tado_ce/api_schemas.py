@@ -1,4 +1,4 @@
-"""Shape checks for Tado cloud responses, applied before a response is stored or used."""
+"""Shape checks for Tado cloud responses."""
 
 from __future__ import annotations
 
@@ -8,14 +8,13 @@ import probatio as vol
 
 
 class ResponseSchema(NamedTuple):
-    """A named shape check; the label appears in the log, never the payload."""
+    """A named shape check for one kind of cloud response."""
 
     label: str
     check: Any
 
 
 def _object(**required: Any) -> vol.Schema:
-    """A dict that must carry the given keys; every other key is allowed."""
     return vol.Schema(
         {vol.Required(key): kind for key, kind in required.items()},
         extra=vol.ALLOW_EXTRA,

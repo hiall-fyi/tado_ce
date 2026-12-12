@@ -9,8 +9,6 @@ from .const import OVERLAY_MODE_REVERSE_MAP, WINDOW_TYPE_REVERSE_MAP
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# === Maps owned by this module (no equivalent in const.py) ===
-
 WEATHER_STATE_MAP: dict[str, str] = {
     "CLOUDY_MOSTLY": "Mostly Cloudy",
     "CLOUDY_PARTLY": "Partly Cloudy",
@@ -100,11 +98,7 @@ BATTERY_STATE_DISPLAY_MAP: dict[str, str] = {
 CONNECTION_STATE_ATTR_MAP: dict[bool | None, str] = {True: "online", False: "offline", None: "unknown"}
 
 
-# === Generic lookup helper ===
-
-
 def _lookup(mapping: dict[str, Any], value: Any, fallback_fn: Callable[..., Any] | None = None) -> str:
-    """Look up value in mapping. Falsy value -> 'Unknown', unmapped -> fallback."""
     if value is None or value == "":
         return "Unknown"
     if value in mapping:
@@ -112,9 +106,6 @@ def _lookup(mapping: dict[str, Any], value: Any, fallback_fn: Callable[..., Any]
     if fallback_fn:
         return fallback_fn(value)  # type: ignore[no-any-return]
     return str(value).replace("_", " ").title()
-
-
-# === Format functions ===
 
 
 def format_zone_type(zone_type: str) -> str:
@@ -188,17 +179,13 @@ def strip_zone_prefix(text: str, zone_name: str) -> str:
     """Remove redundant `<zone>: ` prefix from per-zone entity recommendation text (home-level keeps prefix)."""
     prefix = f"{zone_name}: "
     if text.startswith(prefix):
-        # Capitalise first char after stripping
         remainder = text[len(prefix):]
         return remainder[0].upper() + remainder[1:] if remainder else remainder
     return text
 
 
 def format_health_score(score: int) -> str:
-    """Format health score (0-100) with emoji and label for readability.
-
-    Bands: 90-100 Excellent, 70-89 Good, 50-69 Fair, 25-49 Poor, 0-24 Critical.
-    """
+    """Format a 0-100 health score with an emoji and a label: 90 Excellent, 70 Good, 50 Fair, 25 Poor, below that Critical."""
     if score >= 90:
         return f"🟢 {score}: Excellent"
     if score >= 70:
@@ -243,7 +230,6 @@ _PRIORITY_ORDER: dict[str, int] = {"critical": 0, "high": 1, "medium": 2, "low":
 
 
 def _format_duration_human(hours: float) -> str:
-    """Format duration hours into human-readable string like '1d 4h' or '28h'."""
     if hours < 1:
         return f"{int(hours * 60)}m"
     days = int(hours // 24)
@@ -259,16 +245,7 @@ def format_persistent_insights_grouped(
     raw: list[dict[str, Any]],
     escalated_priorities: dict[tuple[str, str | None], int] | None = None,
 ) -> list[str]:
-    """Group persistent insights by priority+type, merge zones, return sorted lines.
-
-    Input: list of dicts from InsightHistoryTracker.get_persistent_insights()
-    Output: list of formatted strings like "🔴 High: Battery in Guest (1d 4h)"
-    Zones with same insight type + priority are merged into one line.
-
-    When *escalated_priorities* is provided, the escalated priority is used
-    instead of the base_priority stored in history.  Keys are
-    ``(formatted_insight_type, zone_name)`` → ``InsightPriority.value`` int.
-    """
+    """Group persistent insights by priority and type, merging their zones into one line each, sorted by priority."""
     if not raw:
         return []
 
@@ -281,7 +258,6 @@ def format_persistent_insights_grouped(
         zone_name: str | None = item.get("zone_name")
         duration = float(item.get("duration_hours", 0))
 
-        # Use escalated priority when available
         if escalated_priorities:
             escalated_val = escalated_priorities.get((insight_type, zone_name))
             if escalated_val is not None:

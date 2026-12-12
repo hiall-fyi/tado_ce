@@ -1,9 +1,4 @@
-"""Tado CE custom exceptions: auth errors, sync errors, API failures.
-
-- TadoAuthError → ConfigEntryAuthFailed (triggers HA reauth flow)
-- TadoSyncError → UpdateFailed (coordinator retries on next poll)
-- TadoRateLimitError → "rate_limited" error in config flow UI
-"""
+"""Tado CE custom exceptions for auth, sync, bridge and rate-limit failures."""
 
 from __future__ import annotations
 
@@ -11,27 +6,15 @@ from homeassistant.exceptions import HomeAssistantError
 
 
 class TadoAuthError(HomeAssistantError):
-    """Raised when authentication fails (e.g., invalid_grant, expired refresh token).
-
-    The coordinator catches this and raises ConfigEntryAuthFailed,
-    which triggers HA's reauth flow prompting the user to re-authenticate.
-    """
+    """Raised when authentication fails, for example an invalid_grant or an expired refresh token."""
 
 
 class TadoSyncError(HomeAssistantError):
-    """Raised when sync fails due to network/server errors (not auth-related).
-
-    The coordinator catches this and raises UpdateFailed,
-    which marks the coordinator as failed and retries on next poll.
-    """
+    """Raised when sync fails due to a network or server error that is not auth related."""
 
 
 class TadoBridgeApiError(HomeAssistantError):
-    """Raised when a Bridge API call fails (network, HTTP, or parse error).
-
-    Bridge API errors are isolated from the main cloud API: they never
-    trigger OAuth reauth or affect coordinator cloud data.
-    """
+    """Raised when a Bridge API call fails with a network, HTTP or parse error."""
 
 
 class TadoBridgeUnreachableError(TadoBridgeApiError):
@@ -42,7 +25,6 @@ class TadoRateLimitError(HomeAssistantError):
     """Raised when the Tado API returns HTTP 429 and retries are exhausted."""
 
     def __init__(self, *args: object, retry_after: int = 0) -> None:
-        """Store retry_after seconds for the coordinator's UpdateFailed dispatch."""
         super().__init__(*args)
         self.retry_after = retry_after
 

@@ -1,4 +1,4 @@
-"""Tado CE heating-cycle detector: per-zone state machine delimiting one heating cycle (start → inertia → target/timeout)."""
+"""Per-zone state machine that delimits one heating cycle from setpoint rise to target or timeout."""
 
 from __future__ import annotations
 
@@ -11,12 +11,11 @@ from .heating_models import HeatingCycle, HeatingCycleConfig, HeatingCycleReadin
 
 _LOGGER = logging.getLogger(__name__)
 
-# Maximum cycle duration before timeout
 MAX_CYCLE_DURATION = timedelta(hours=6)
 
 
 class HeatingCycleDetector:
-    """Detect heating cycle start, end, and interruptions for a single zone."""
+    """Detect the start and end of a heating cycle for a single zone, following its target."""
 
     def __init__(self, zone_id: str, config: HeatingCycleConfig) -> None:
         self._zone_id = zone_id
@@ -30,7 +29,7 @@ class HeatingCycleDetector:
         timestamp: datetime,
         current_temp: float | None = None,
     ) -> bool:
-        """Check if setpoint increased (potential cycle start); returns True when a cycle was started."""
+        """Start a cycle on a raised setpoint, or on the first reading or the first one after a turn-on when already below target; an active cycle keeps running on a raise and is retargeted, left alone or dropped on a lowering; True when one started."""
         _LOGGER.debug(
             "Heating Detector: zone %s check_setpoint_change, "
             "last_target=%s, new_target=%.1f, current_temp=%s",
@@ -40,15 +39,13 @@ class HeatingCycleDetector:
             current_temp,
         )
 
-        # First time initialization after HA restart
         if self._last_target_temp is None:
             self._last_target_temp = new_target
 
-            # Below target after a restart: start a cycle that counts once heating is seen
             if current_temp is not None and current_temp < new_target - 0.1:
                 _LOGGER.info(
-                    "Heating Detector: zone %s below target after "
-                    "restart (current %.1f°C < target %.1f°C), "
+                    "Heating Detector: zone %s below target on its first "
+                    "reading or after it was turned back on (current %.1f°C < target %.1f°C), "
                     "starting cycle",
                     self._zone_id,
                     current_temp,
@@ -70,6 +67,51 @@ class HeatingCycleDetector:
                 return True
             return False
 
+        cycle = self._active_cycle
+        if cycle is not None:
+            old_target = cycle.target_temp
+            if new_target > old_target:
+                cycle.target_temp = new_target
+                _LOGGER.debug(
+                    "Heating Detector: zone %s cycle follows the raised target %.1f → %.1f°C",
+                    self._zone_id,
+                    old_target,
+                    new_target,
+                )
+            elif new_target < old_target:
+                start = cycle.start_temp
+                if start is None:
+                    cycle.target_temp = new_target
+                elif round(start - new_target, 2) >= 1.0:
+                    _LOGGER.debug(
+                        "Heating Detector: zone %s discarding cycle, target lowered %.1f → %.1f°C "
+                        "at least 1.0°C below its start %.1f°C",
+                        self._zone_id,
+                        old_target,
+                        new_target,
+                        start,
+                    )
+                    self._active_cycle = None
+                elif round(new_target - start, 2) <= 0.1:
+                    _LOGGER.debug(
+                        "Heating Detector: zone %s ignoring lowered target %.1f → %.1f°C, "
+                        "within 0.1°C of the cycle start %.1f°C",
+                        self._zone_id,
+                        old_target,
+                        new_target,
+                        start,
+                    )
+                else:
+                    cycle.target_temp = new_target
+                    _LOGGER.debug(
+                        "Heating Detector: zone %s cycle retargeted to the lowered target %.1f → %.1f°C",
+                        self._zone_id,
+                        old_target,
+                        new_target,
+                    )
+            self._last_target_temp = new_target
+            return False
+
         if new_target > self._last_target_temp:
             _LOGGER.debug(
                 "Heating Detector: zone %s setpoint raised %.1f → "
@@ -78,18 +120,7 @@ class HeatingCycleDetector:
                 self._last_target_temp,
                 new_target,
             )
-            if self._active_cycle:
-                # Mark the previous cycle as interrupted:
-                # downstream analyser ignores interrupted cycles.
-                self._active_cycle.interrupted = True
-                self._active_cycle.interrupt_reason = "manual_setpoint_change"
-                _LOGGER.debug(
-                    "Heating Detector: zone %s interrupted the "
-                    "previous active cycle (setpoint change)",
-                    self._zone_id,
-                )
 
-            # Start new cycle
             self._active_cycle = HeatingCycle(
                 zone_id=self._zone_id,
                 start_time=timestamp,
@@ -117,7 +148,7 @@ class HeatingCycleDetector:
         return False
 
     def on_temperature_update(self, temp: float, timestamp: datetime) -> None:
-        """Process temperature update."""
+        """Record a reading on the active cycle, merging readings under 2 seconds apart and capping them at 100."""
         if not self._active_cycle:
             return
 
@@ -130,10 +161,7 @@ class HeatingCycleDetector:
                 temp,
             )
 
-        # Deduplicate: HomeKit events and cloud polls can land
-        # within the same second, creating duplicate timestamps
-        # that distort rate calculations. Update the last reading
-        # in-place when the gap is < 2s.
+        # HomeKit events and cloud polls can land in the same second, and duplicate timestamps distort the rate, so a gap under 2s replaces the last reading.
         if self._active_cycle.temperature_readings:
             last = self._active_cycle.temperature_readings[-1]
             if abs((timestamp - last.time).total_seconds()) < 2:
@@ -147,17 +175,12 @@ class HeatingCycleDetector:
                 HeatingCycleReading(time=timestamp, temp=temp),
             )
         else:
-            # Cap at 100 readings to bound memory; once full,
-            # replace the last reading rather than dropping new
-            # data, which keeps the most recent point fresh.
+            # At the 100 reading cap the last reading is replaced so the newest point is kept.
             self._active_cycle.temperature_readings[-1] = HeatingCycleReading(
                 time=timestamp,
                 temp=temp,
             )
 
-        # Inertia / first-rise detection: once the temperature
-        # has climbed by `inertia_threshold_celsius`, record the
-        # timestamp so the analyser can compute lag.
         if self._active_cycle.first_rise_time is None and self._active_cycle.start_temp is not None:
             temp_increase = temp - self._active_cycle.start_temp
             if temp_increase >= self._config.inertia_threshold_celsius:
@@ -178,7 +201,7 @@ class HeatingCycleDetector:
         self._active_cycle.heating_seen = bool(self._active_cycle.heating_seen) or heating
 
     def check_cycle_complete(self) -> HeatingCycle | None:
-        """Check if the active cycle is complete; returns it when target is reached, None otherwise or when no heating was seen."""
+        """Check if the active cycle is complete; returns it, ended at the first reading at or above the target, when target is reached; None otherwise or when no heating was seen."""
         if not self._active_cycle:
             return None
 
@@ -198,14 +221,16 @@ class HeatingCycleDetector:
                 self._active_cycle = None
                 return None
 
-            self._active_cycle.end_time = dt_util.utcnow()
+            # The rise ended when the room first reached the target, whatever the target did afterwards, so later readings are dropped.
+            readings = self._active_cycle.temperature_readings
+            end_time = next(r.time for r in readings if r.temp >= self._active_cycle.target_temp)
+            self._active_cycle.end_time = end_time
+            self._active_cycle.temperature_readings = [r for r in readings if r.time <= end_time]
 
-            # Validate: only a meaningful temperature rise makes it a completed cycle
             start_temp = self._active_cycle.start_temp
             target_temp = self._active_cycle.target_temp
 
             if start_temp is not None and start_temp < target_temp - 0.1:
-                # Valid heating cycle - temperature actually needed to rise
                 self._active_cycle.completed = True
                 completed = self._active_cycle
                 self._active_cycle = None
@@ -267,6 +292,20 @@ class HeatingCycleDetector:
             self._zone_id,
             cycle.start_time.isoformat(),
         )
+
+    def on_zone_off(self) -> bool:
+        """Drop the active cycle and forget the last target so the next ON starts through the first-call branch; True when a cycle was dropped."""
+        cycle = self._active_cycle
+        self._active_cycle = None
+        self._last_target_temp = None
+        if cycle is None:
+            return False
+        _LOGGER.debug(
+            "Heating Detector: zone %s turned off, dropping its cycle (start %s°C)",
+            self._zone_id,
+            cycle.start_temp,
+        )
+        return True
 
     def get_active_cycle(self) -> HeatingCycle | None:
         """Return the cycle in progress, if any."""

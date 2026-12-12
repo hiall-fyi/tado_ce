@@ -34,7 +34,6 @@ from .zone_signals import fresher_than
 
 _LOGGER = logging.getLogger(__name__)
 
-# Pause duration after external offset write (seconds)
 _EXTERNAL_WRITE_PAUSE: float = SMART_VALVE_CLOUD_RATE_LIMIT
 
 
@@ -45,10 +44,7 @@ class OffsetSyncRuntime:
     last_written_offset: float | None = None
     last_offset_write_ts: float | None = None
     paused_until_ts: float | None = None
-    # Zone-fetch epoch (coordinator.zone_fetch_epoch_for_write) in effect at the
-    # last confirmed write. Settling-gate compares it against the current
-    # epoch: a write is only allowed once a newer zone-state poll has
-    # refreshed inside_temperature to reflect that write.
+    # Zone-fetch time at the last confirmed write; is_settling holds the next write until a newer zone fetch has landed.
     zone_fetch_at_last_write: datetime | None = None
     # inside_temperature at the last write; a newer epoch alone doesn't prove this zone's reading refreshed.
     inside_temp_at_last_write: float | None = None
@@ -61,12 +57,7 @@ class OffsetSyncRuntime:
 
 @dataclass(frozen=True)
 class OffsetCalc:
-    """Result of calculate_desired_offset: clamped value plus clamp tag.
-
-    clamp_direction is "none" (in range), "hit_max" (raw > +10), or
-    "hit_min" (raw < -9.9). A raw value exactly on the limit is "none";
-    only true overshoots flag.
-    """
+    """Result of calculate_desired_offset: the clamped value and which device limit, if any, the raw value overshot."""
 
     value: float
     clamp_direction: str
@@ -81,7 +72,6 @@ class OffsetSyncController:
         coordinator: TadoDataUpdateCoordinator,
         zone_id: str,
     ) -> None:
-        """Initialise the controller for one zone."""
         self._hass = hass
         self._coordinator = coordinator
         self._zone_id = zone_id
@@ -92,23 +82,13 @@ class OffsetSyncController:
 
         self._runtime = OffsetSyncRuntime()
 
-        # Source of the next evaluation. The sensor-change handler sets
-        # this to "sensor"; everything else (post-poll loop, first-tick
-        # activation) leaves the default. Surfaced in the structured
-        # debug log so users debugging oscillation can tell whether a
-        # given line came from a poll tick or a real-time sensor update.
+        # The sensor-change handler sets this to "sensor" so the debug log shows what triggered an evaluation.
         self._last_trigger: str = "poll"
         self._withheld_logged: bool = False
-        # Logged once while the zone waits for the first real zone update after a restart.
         self._awaiting_fetch_logged: bool = False
         # The cloud offset read is held back until the first real zone update after a restart.
         self._offset_load_pending: bool = False
-        # Logged once while the first offset read waits for the quota gate.
         self._first_load_wait_logged: bool = False
-
-    # ------------------------------------------------------------------
-    # Properties
-    # ------------------------------------------------------------------
 
     @property
     def is_first_load_pending(self) -> bool:
@@ -120,10 +100,6 @@ class OffsetSyncController:
         """Return the zone ID this controller manages."""
         return self._zone_id
 
-    # ------------------------------------------------------------------
-    # Core pure functions (static, testable)
-    # ------------------------------------------------------------------
-
     @staticmethod
     def calculate_desired_offset(
         inside_temperature: float,
@@ -131,18 +107,7 @@ class OffsetSyncController:
         external_temp: float,
         max_step: float,
     ) -> OffsetCalc:
-        """Calculate the offset that would make Tado display external_temp.
-
-        TRV raw reading = inside_temperature - current_device_offset.
-        desired_offset = external_temp - TRV raw, stepped to at most
-        max_step away from current_device_offset (inside_temperature can be
-        momentarily unreliable), then clamped to Tado's ±10°C device limit.
-
-        Returns OffsetCalc with the stepped-and-clamped value and a clamp
-        tag reflecting only the device-limit clamp, so the caller can
-        surface to the user when the physical gap exceeds Tado's storage
-        limit.
-        """
+        """Return the offset that would make Tado show external_temp, stepped by at most max_step and clamped to the device limits."""
         trv_raw = inside_temperature - current_device_offset
         raw_desired = external_temp - trv_raw
         stepped = max(
@@ -169,18 +134,7 @@ class OffsetSyncController:
         """Return True when the desired offset differs enough to warrant a write."""
         return abs(desired_offset - current_offset) >= min_change
 
-    # ------------------------------------------------------------------
-    # Diagnostic logging
-    # ------------------------------------------------------------------
-
     def _log_decision(self, trigger: str, outcome: str, **fields: Any) -> None:
-        """Emit one structured debug line per decision in the cycle.
-
-        Pairs `trigger` ("poll" / "sensor") with `outcome` so a user
-        enabling debug logging can replay the controller's decisions
-        across an oscillation window: what it saw, why it skipped,
-        when it wrote. Lazy: skipped entirely when DEBUG is off.
-        """
         if not _LOGGER.isEnabledFor(logging.DEBUG):
             return
         parts = [f"zone={self._zone_id}", f"trigger={trigger}", f"outcome={outcome}"]
@@ -193,12 +147,8 @@ class OffsetSyncController:
                 parts.append(f"{key}={value}")
         _LOGGER.debug("Offset Sync decision: %s", " ".join(parts))
 
-    # ------------------------------------------------------------------
-    # Rate limiting and pause
-    # ------------------------------------------------------------------
-
     def is_rate_limited(self) -> bool:
-        """Return True when the last write was less than 300 seconds ago."""
+        """Return True while the last offset write is still inside the cloud rate-limit window."""
         last_ts = self._runtime.last_offset_write_ts
         if last_ts is None:
             return False
@@ -212,24 +162,19 @@ class OffsetSyncController:
         return time.monotonic() < paused_until
 
     def is_settling(self, inside_temperature: float) -> bool:
-        """Return True while inside_temperature has not refreshed since the last write.
-
-        Suppresses on either a stale zone-fetch epoch or an unchanged reading,
-        since a newer epoch alone doesn't guarantee this zone's own reading
-        refreshed.
-        """
+        """Return True while inside_temperature has not refreshed since the last write."""
         at_write = self._runtime.zone_fetch_at_last_write
         if at_write is None:
-            return False  # never written, nothing to settle against
+            return False
 
         last_seen = self._runtime.inside_temp_at_last_write
         if last_seen is not None and abs(inside_temperature - last_seen) < SVC_OFFSET_TRV_EPSILON:
-            return True  # same reading as last write, not a fresh measurement
+            return True
 
         current = self._coordinator.last_zone_fetch_ts()
         if current is None:
-            return False  # no fetch recorded yet, don't block
-        return not fresher_than(current, at_write)  # not advanced → still settling
+            return False
+        return not fresher_than(current, at_write)
 
     def is_quiet_hours(self) -> bool:
         """Return True outside the configured day window, reusing Smart Polling's hours rather than a dedicated setting."""
@@ -244,17 +189,7 @@ class OffsetSyncController:
             self._zone_id, int(_EXTERNAL_WRITE_PAUSE),
         )
 
-    # ------------------------------------------------------------------
-    # Evaluation cycle
-    # ------------------------------------------------------------------
-
     def _read_cached_offset(self) -> float:
-        """Read this zone's offset from the drift cache (coordinator.data).
-
-        Used only as the pre-first-write fallback for the physics calc; the
-        steady-state physics source is last_written_offset.
-        Returns 0.0 when the cache is absent or unparseable.
-        """
         offsets_data = self._coordinator.data.get("offsets", {}) if self._coordinator.data else {}
         if isinstance(offsets_data, dict):
             cached_offset = offsets_data.get(self._zone_id)
@@ -270,9 +205,6 @@ class OffsetSyncController:
         if self._runtime.deactivated:
             return
 
-        # Capture and reset the trigger for this evaluation. The sensor-
-        # change handler sets _last_trigger to "sensor"; everything else
-        # leaves the default. Surfaced in the structured debug log.
         trigger = self._last_trigger
         self._last_trigger = "poll"
 
@@ -297,7 +229,7 @@ class OffsetSyncController:
 
         if self._offset_load_pending:
             if not self._coordinator.post_sync_allows(KIND_OFFSETS_FIRST_LOAD):
-                # WHY: belt and braces; the write hold already stops writes at this quota, this keeps a guessed 0.0 offset out of the physics.
+                # Belt and braces, since the write hold already stops writes at this quota; this keeps a guessed 0.0 offset out of the physics.
                 if not self._first_load_wait_logged:
                     self._first_load_wait_logged = True
                     _LOGGER.debug("Offset Sync: zone %s first offset read waits for the quota", self._zone_id)
@@ -345,10 +277,7 @@ class OffsetSyncController:
             )
             return
 
-        # Single-offset consistency: physics and the write decision must
-        # use the SAME offset value. Prefer the runtime
-        # last_written_offset; fall back to the drift cache only before the
-        # first write (None), which also matches settling Scenario C.
+        # Physics and the write decision must use the same offset, so prefer last_written_offset and use the drift cache only before the first write.
         cached_offset = self._read_cached_offset()
         physics_offset = (
             self._runtime.last_written_offset
@@ -366,8 +295,7 @@ class OffsetSyncController:
 
         zone_config = self._zcm.get_zone_config(self._zone_id)
         min_change = float(zone_config.get("svc_offset_min_change", SVC_OFFSET_MIN_CHANGE))
-        # Never smaller than min_change, or should_write's threshold
-        # becomes permanently unreachable.
+        # Never smaller than min_change, or should_write's threshold becomes unreachable.
         max_step = max(SVC_OFFSET_MAX_STEP, min_change)
 
         calc = self.calculate_desired_offset(
@@ -465,25 +393,9 @@ class OffsetSyncController:
                 "starting recovery; will retry on next sensor change",
             )
 
-    # ------------------------------------------------------------------
-    # Write operations
-    # ------------------------------------------------------------------
-
     async def _async_write_offset(
         self, offset: float, inside_temperature: float, clamp_direction: str = "none",
     ) -> None:
-        """Write offset to every device in the zone, gated by readback.
-
-        State and cache update only after Tado confirms the written
-        value via readback. Prevents the optimistic-update feedback
-        loop where a failed write (rate limit, server error, queue
-        overflow) would poison the cache with a value the TRV never
-        stored.
-
-        `clamp_direction` is recorded in
-        `coordinator.data["offset_clamps"]` so the climate entity can
-        surface the clamp state to the user.
-        """
         from .write_optimizer import DeviceOperation
 
         serials = self._get_zone_device_serials()
@@ -499,10 +411,15 @@ class OffsetSyncController:
         dones: list[asyncio.Future[bool]] = []
         operations: list[DeviceOperation] = []
         any_accepted = False
+        no_answer: set[str] = set()
 
         for serial in serials:
             async def _do_write(s: str = serial, o: float = offset) -> bool:
-                return await self._api_client.set_device_offset(s, o)
+                try:
+                    return await self._api_client.set_device_offset(s, o, raise_network_errors=True)
+                except (TimeoutError, aiohttp.ClientError):
+                    no_answer.add(s)
+                    return False
 
             operation = DeviceOperation(
                 device_serial=serial,
@@ -533,11 +450,9 @@ class OffsetSyncController:
             )
             return
 
-        # Failure on any device means we cannot claim the offset landed
-        # on every TRV in the zone, safer to retry than to poison the
-        # cache with a value only some devices accepted.
         results = await asyncio.gather(*dones, return_exceptions=False)
-        if not all(results):
+        readback: float | None = None
+        if len(operations) < len(serials) or not all(results):
             # One recovery per batch: an N-TRV zone would otherwise fire it N times.
             typed_error = next((op.error for op in operations if op.error is not None), None)
             if typed_error is not None:
@@ -548,14 +463,45 @@ class OffsetSyncController:
                     f"Offset Sync: zone {self._zone_id} write refused, "
                     "starting recovery; will retry on next sensor change",
                 )
+            if len(no_answer) != len(serials):
+                if no_answer:
+                    _LOGGER.warning(
+                        "Offset Sync: zone %s %d of %d valves got no answer from Tado "
+                        "and the others answered, were refused or were dropped, "
+                        "leaving offset unchanged, will retry on next sensor change",
+                        self._zone_id, len(no_answer), len(serials),
+                    )
+                else:
+                    _LOGGER.warning(
+                        "Offset Sync: zone %s one or more device writes failed, "
+                        "leaving offset unchanged, will retry on next sensor change",
+                        self._zone_id,
+                    )
+                return
             _LOGGER.warning(
-                "Offset Sync: zone %s one or more device writes failed, "
-                "leaving offset unchanged, will retry on next sensor change",
+                "Offset Sync: zone %s device write got no answer from Tado, "
+                "reading the offset back from every device of the zone",
                 self._zone_id,
             )
-            return
+            # Nobody answered, so each valve must report the offset itself before the zone counts as written.
+            from .helpers import mask_serial
 
-        readback = await self._api_client.get_device_offset(serials[0])
+            for serial in serials:
+                held = await self._api_client.get_device_offset(serial)
+                if held is None or abs(held - offset) > 0.05:
+                    _LOGGER.warning(
+                        "Offset Sync: zone %s device %s reports %s after "
+                        "writing %.1f°C, leaving cache unchanged, will "
+                        "retry on next sensor change",
+                        self._zone_id, mask_serial(serial),
+                        "no offset" if held is None else f"{held:.1f}°C", offset,
+                    )
+                    return
+                if readback is None:
+                    readback = held
+
+        if readback is None:
+            readback = await self._api_client.get_device_offset(serials[0])
         if readback is None:
             _LOGGER.warning(
                 "Offset Sync: zone %s could not read offset back from Tado "
@@ -618,7 +564,6 @@ class OffsetSyncController:
         )
 
     def _get_zone_device_serials(self) -> list[str]:
-        """Get device serials for this zone from zones_info cache."""
         zones_info = self._coordinator.data_loader.get_cached("zones_info")
         if not zones_info or not isinstance(zones_info, list):
             return []
@@ -632,10 +577,6 @@ class OffsetSyncController:
                         serials.append(serial)
                 return serials
         return []
-
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
 
     async def async_activate(self) -> None:
         """Load persisted state and subscribe to external sensor changes."""
@@ -697,19 +638,8 @@ class OffsetSyncController:
             f"{last:.1f}" if last is not None else "unknown",
         )
 
-    # ------------------------------------------------------------------
-    # Persistence
-    # ------------------------------------------------------------------
-
     async def async_persist_state(self) -> None:
-        """Persist last_written_offset to zone config.
-
-        last_offset_write_ts is deliberately not persisted: it's a
-        monotonic-clock value, meaningless across process restarts.
-        async_set_zone_value replaces the whole offset_sync_state dict,
-        so stale fields left over from older versions are cleared on
-        the first persist after upgrade.
-        """
+        """Persist last_written_offset to zone config, leaving out the write timestamp because it is a monotonic-clock value."""
         if self._runtime.discarded:
             return
         state_dict: dict[str, float | None] = {
@@ -734,15 +664,11 @@ class OffsetSyncController:
 
         try:
             offset_raw = raw.get("last_written_offset")
-            # Cast inside try so a non-numeric value (e.g. from a manual
-            # edit or schema change) triggers the except fallback
-            # instead of leaking a string into runtime.
+            # The cast is inside the try so a non-numeric stored value falls back instead of leaking a string into runtime.
             self._runtime.last_written_offset = (
                 float(offset_raw) if offset_raw is not None else None
             )
-            # Don't restore last_offset_write_ts: monotonic resets on
-            # boot, so a persisted value would block writes for as long
-            # as the previous HA uptime.
+            # Monotonic time resets on boot, so a restored write timestamp would block writes for the previous uptime.
             self._runtime.last_offset_write_ts = None
             _LOGGER.debug(
                 "Offset Sync: zone %s restored last offset %s°C from storage",
@@ -757,7 +683,6 @@ class OffsetSyncController:
             await self._async_load_offset_unless_waiting()
 
     async def _async_load_offset_unless_waiting(self) -> None:
-        """Read the offset from Tado now, or on the first evaluation after a real zone update."""
         if self._coordinator.last_zone_fetch_ts() is None:
             self._offset_load_pending = True
             return
@@ -768,7 +693,6 @@ class OffsetSyncController:
         await self._async_load_offset_from_api()
 
     async def _async_load_offset_from_api(self) -> None:
-        """Read the device offset from Tado for a fresh install or corrupt state."""
         serials = self._get_zone_device_serials()
         if not serials:
             return
@@ -796,12 +720,7 @@ class OffsetSyncController:
                 self._zone_id, exc_info=True,
             )
 
-    # ------------------------------------------------------------------
-    # Sensor change handler
-    # ------------------------------------------------------------------
-
     def _on_external_sensor_change(self, _event: Any) -> None:
-        """Tag the next evaluation as sensor-driven and debounce it."""
         if self._runtime.deactivated:
             return
         self._last_trigger = "sensor"
@@ -812,10 +731,6 @@ class OffsetSyncController:
                 window=SMART_VALVE_DEBOUNCE_WINDOW,
             ),
         )
-
-    # ------------------------------------------------------------------
-    # Attributes
-    # ------------------------------------------------------------------
 
     def get_attributes(self) -> dict[str, Any]:
         """Return attributes for the climate entity's extra_state_attributes."""

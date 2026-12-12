@@ -1,4 +1,4 @@
-"""Tado CE setup helpers: optional per-entry feature initialisers (Smart Comfort uses 3-tier load: cache → recorder → statistics)."""
+"""Setup helpers that build the optional per-entry features."""
 
 from __future__ import annotations
 
@@ -34,7 +34,6 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def _zone_created_dates(zones: list[dict[str, Any]]) -> dict[str, datetime]:
-    """Map zone id to its current dateCreated; a missing or unreadable date leaves the zone uncut."""
     dates: dict[str, datetime] = {}
     for zone in zones:
         raw = zone.get("dateCreated")
@@ -53,7 +52,7 @@ async def async_init_smart_comfort(
     config_manager: ConfigurationManager,
     home_id: str | None,
 ) -> SmartComfortManager | None:
-    """Build the Smart Comfort manager and run 3-tier load (2h cache → 24h recorder → 7d statistics)."""
+    """Build the Smart Comfort manager and load its history from the cache, the recorder and the statistics."""
     if not config_manager.get_smart_comfort_enabled():
         return None
 
@@ -72,7 +71,6 @@ async def async_init_smart_comfort(
     )
     smart_comfort_manager.enable()
 
-    # Tier 1: 2h cache (fastest)
     cache_readings = await smart_comfort_manager.async_load()
 
     zones_info = await hass.async_add_executor_job(data_loader.load_zones_info_file)
@@ -95,7 +93,6 @@ async def async_init_smart_comfort(
         climate_entity_ids = list(climate_ids)
         zone_since = _zone_created_dates(named_zones)
 
-        # Tier 2: 24h recorder (layered on top of cache)
         recorder_readings = 0
         if climate_entity_ids:
             recorder_readings = await async_load_history_from_recorder(
@@ -106,7 +103,6 @@ async def async_init_smart_comfort(
                 zone_since=zone_since,
             )
 
-        # Tier 3: 7d hourly baselines (fallback when zones have no cache/recorder data)
         zone_sensor_mapping = {
             str(zone.get("id")): zone_entity_id(
                 hass, "sensor", "sensor_temperature", entity_home_id, str(zone.get("id")),
@@ -138,7 +134,7 @@ async def async_init_heating_cycle(
     config_manager: ConfigurationManager,
     home_id: str | None,
 ) -> HeatingCycleCoordinator | None:
-    """Build the Heating Cycle Coordinator (always enabled for HEATING zones)."""
+    """Build the Heating Cycle Coordinator, or None when there is no home id or its setup fails."""
     if not home_id:
         return None
 
@@ -171,6 +167,7 @@ async def async_init_heating_cycle(
         _LOGGER.info("Setup: Heating Cycle Analysis ready")
         return heating_cycle_coordinator
     except Exception:
+        # Broad on purpose: heating cycle analysis is an optional feature, the integration loads without it and the next reload retries.
         _LOGGER.warning(
             "Setup: Heating Cycle Analysis init failed, feature "
             "disabled this session, will retry on the next "
@@ -209,6 +206,7 @@ async def async_init_adaptive_preheat(
         _LOGGER.info("Setup: Adaptive Preheat ready")
         return apm
     except Exception:
+        # Broad on purpose: adaptive preheat is an optional feature, the integration loads without it and the next reload retries.
         _LOGGER.warning(
             "Setup: Adaptive Preheat init failed, feature "
             "disabled this session, will retry on the next "
@@ -226,7 +224,7 @@ async def async_init_state_restore(
     config_manager: ConfigurationManager,
     data_loader: DataLoader,
 ) -> StateRestoreManager | None:
-    """Build the State Restore manager (resumes overlays after HA restart)."""
+    """Build the State Restore manager, or None when its setup fails."""
     try:
         from .state_restore_manager import StateRestoreManager
 
@@ -239,6 +237,7 @@ async def async_init_state_restore(
         _LOGGER.info("Setup: State Restore manager ready")
         return srm
     except Exception:
+        # Broad on purpose: state restore is an optional feature, the integration loads without it and the next restart retries.
         _LOGGER.warning(
             "Setup: State Restore manager init failed, overlays "
             "will not auto-resume after this restart, will retry "
@@ -254,11 +253,7 @@ def schedule_heating_cycle_timeouts(
     coordinator: TadoDataUpdateCoordinator,
     heating_cycle_coordinator: HeatingCycleCoordinator,
 ) -> None:
-    """Run the heating-cycle timeout checker every 60 seconds.
-
-    The cancel handle lives on the coordinator so unload can
-    stop the timer cleanly.
-    """
+    """Run the heating-cycle timeout checker every 60 seconds and keep its cancel handle on the coordinator."""
     from datetime import datetime as _dt
     from datetime import timedelta as _td
 
@@ -292,26 +287,12 @@ async def async_activate_homekit(
     provider: Any,
     homekit_client: Any,
 ) -> None:
-    """Bring HomeKit local control online during setup, degrading on failure.
-
-    When the bridge is already connected, refresh the accessory list and
-    subscribe to characteristic events. When it is not, start the background
-    reconnect loop so it recovers without a manual reload.
-
-    Both `async_refresh_accessories` and `async_subscribe_events` self-protect
-    against a bridge dropping mid-operation (refresh returns an empty list,
-    subscribe triggers a reconnect), so this brings HomeKit online without its
-    own guard and a bridge failure here can never abort the config entry. The
-    same two primitives back the per-poll and reconnect-callback paths, so all
-    three callers bring HomeKit online the one way.
-    """
+    """Bring HomeKit local control online during setup: refresh and subscribe when connected, else start the reconnect loop."""
     if homekit_client.is_connected:
         await provider.async_refresh_accessories()
         await provider.async_subscribe_events()
         return
 
-    # Not connected at startup: let the background loop retry so recovery
-    # needs no manual reload.
     await homekit_client.async_reconnect()
 
 
@@ -366,6 +347,7 @@ async def async_start_homekit(
     try:
         await async_activate_homekit(coordinator, provider, homekit_client)
     except Exception as e:
+        # Broad on purpose: HomeKit is an optional feature, the entry keeps working on the cloud path.
         _LOGGER.warning("HomeKit activation failed, degrading to cloud-only: %s", e)
 
     # After activation so a setup-time reconnect loop does not fetch; after the re-subscribe callback.
@@ -380,17 +362,11 @@ def register_bridge_devices(
     zones_info: list[dict[str, Any]],
     home_devices: list[dict[str, Any]] | None = None,
 ) -> None:
-    """Pre-register each Tado bridge as its own device-registry entry, nested under the hub.
-
-    Checks `home_devices` too: a relay-only zone never lists the bridge
-    among its own devices, only at the home level. Call after
-    `register_hub_device` so the hub's cached device id exists for
-    `via_device_id` parenting.
-    """
+    """Pre-register each Tado bridge, found in the zone devices and the home devices, as its own device-registry entry under the hub."""
     from homeassistant.helpers import device_registry as dr
 
     from .const import TADO_BRIDGE_MODELS
-    from .device_manager import get_bridge_device_info
+    from .device_manager import bridge_device_kwargs
 
     device_registry = dr.async_get(hass)
     seen_serials: set[str] = set()
@@ -398,10 +374,10 @@ def register_bridge_devices(
     def _register(device_type: str, serial: str, device: dict[str, Any]) -> None:
         if device_type in TADO_BRIDGE_MODELS and serial and serial.upper() not in seen_serials:
             seen_serials.add(serial.upper())
-            device_info = get_bridge_device_info(serial, home_id)
-            device_info["model"] = device_type
-            device_info["sw_version"] = device.get("currentFwVersion")
-            device_registry.async_get_or_create(config_entry_id=entry_id, **device_info)
+            device_kwargs = bridge_device_kwargs(serial, home_id)
+            device_kwargs["model"] = device_type
+            device_kwargs["sw_version"] = device.get("currentFwVersion")
+            device_registry.async_get_or_create(config_entry_id=entry_id, **device_kwargs)
             _LOGGER.debug(
                 "Setup: pre-registered Tado bridge %s (%s)",
                 mask_serial(serial), device_type,
@@ -420,12 +396,11 @@ def register_hub_device(hass: HomeAssistant, entry_id: str, home_id: str) -> Non
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
 
-    from .device_manager import get_hub_device_info, set_cached_hub_device_id
+    from .device_manager import hub_device_kwargs, set_cached_hub_device_id
 
     try:
         device_registry = dr.async_get(hass)
-        hub_info = get_hub_device_info(home_id)
-        entry = device_registry.async_get_or_create(config_entry_id=entry_id, **hub_info)
+        entry = device_registry.async_get_or_create(config_entry_id=entry_id, **hub_device_kwargs(home_id))
         set_cached_hub_device_id(home_id, entry.id)
     except HomeAssistantError:
         _LOGGER.warning(

@@ -33,7 +33,7 @@ def load_version() -> str:
 
 
 def _get_cached_version() -> str:
-    """Read the cached version without forcing a manifest load; returns 'unknown' when `load_version()` hasn't run."""
+    """Return the cached version without a manifest load, 'unknown' until `load_version()` has run."""
     if load_version.cache_info().currsize == 0:
         return "unknown"
     return load_version()
@@ -43,7 +43,6 @@ _hub_device_ids: dict[str, str] = {}
 
 
 def _hub_identifier(home_id: str) -> str:
-    """Single source of truth for the hub's stable identifier string."""
     return f"tado_ce_hub_{home_id}" if home_id != "unknown" else "tado_ce_hub"
 
 
@@ -61,26 +60,29 @@ def _get_cached_hub_device_id(home_id: str) -> str | None:
     return _hub_device_ids.get(home_id)
 
 
-def hub_parent_kwargs(home_id: str) -> DeviceInfo:
-    """Return the DeviceInfo parenting kwarg for the hub, empty until the hub device id is cached."""
+def hub_parent_kwargs(home_id: str) -> dict[str, str]:
+    """Return the plain-dict parenting kwarg for the hub, empty until the hub device id is cached."""
     hub_device_id = _get_cached_hub_device_id(home_id)
     if hub_device_id:
-        return DeviceInfo(via_device_id=hub_device_id)
-    return DeviceInfo()
+        return {"via_device_id": hub_device_id}
+    return {}
+
+
+def hub_device_kwargs(home_id: str) -> dict[str, Any]:
+    """Return the plain-dict registry fields of the home-scoped Tado CE hub."""
+    return {
+        "configuration_url": "https://app.tado.com",
+        "identifiers": {(DOMAIN, _hub_identifier(home_id))},
+        "name": "Tado CE Hub",
+        "manufacturer": MANUFACTURER,
+        "model": "Tado CE Integration",
+        "sw_version": _get_cached_version(),
+    }
 
 
 def get_hub_device_info(home_id: str) -> DeviceInfo:
     """Build the home-scoped Tado CE hub `DeviceInfo` (parents the global entities)."""
-    identifier = _hub_identifier(home_id)
-
-    return DeviceInfo(
-        configuration_url="https://app.tado.com",
-        identifiers={(DOMAIN, identifier)},
-        name="Tado CE Hub",
-        manufacturer=MANUFACTURER,
-        model="Tado CE Integration",
-        sw_version=_get_cached_version(),
-    )
+    return DeviceInfo(**hub_device_kwargs(home_id))
 
 
 def get_zone_device_info(zone_id: str, zone_name: str, zone_type: str, home_id: str) -> DeviceInfo:
@@ -103,27 +105,21 @@ def get_zone_device_info(zone_id: str, zone_name: str, zone_type: str, home_id: 
     )
 
 
+def bridge_device_kwargs(serial: str, home_id: str) -> dict[str, Any]:
+    """Return the plain-dict registry fields of the Internet Bridge, parented to the home's hub (model and firmware are added at registration)."""
+    # Upper-cased because the typed option and the cloud's shortSerialNo may differ in case and would split one bridge in two.
+    return {
+        "configuration_url": "https://app.tado.com",
+        "identifiers": {(DOMAIN, serial.upper())},
+        "name": "Internet Bridge",
+        "manufacturer": MANUFACTURER,
+        **hub_parent_kwargs(home_id),
+    }
+
+
 def get_bridge_device_info(serial: str, home_id: str) -> DeviceInfo:
-    """Build the Internet Bridge `DeviceInfo`, parented to the home's hub.
-
-    `register_bridge_devices` builds on this and adds the model/firmware
-    read from Tado's cloud; entities omit those fields so they never
-    overwrite them with nothing when an entity sets up first.
-
-    The serial is upper-cased because it reaches here from two sources,
-    the user-typed option and the cloud's `shortSerialNo`, and a case
-    difference between them would otherwise split one bridge into two
-    devices.
-    """
-    parent = hub_parent_kwargs(home_id)
-
-    return DeviceInfo(
-        configuration_url="https://app.tado.com",
-        identifiers={(DOMAIN, serial.upper())},
-        name="Internet Bridge",
-        manufacturer=MANUFACTURER,
-        **parent,
-    )
+    """Build the Internet Bridge `DeviceInfo`, parented to the home's hub."""
+    return DeviceInfo(**bridge_device_kwargs(serial, home_id))
 
 
 def get_zone_type_display(zone_type: str) -> str:

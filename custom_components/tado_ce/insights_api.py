@@ -22,7 +22,6 @@ from .insights_models import (
 def _suggest_polling_interval(
     current_interval_minutes: int | None, usage_percent: float,
 ) -> int | None:
-    """Calculate suggested polling interval based on API usage."""
     if not current_interval_minutes:
         return None
     if usage_percent >= API_USAGE_HIGH:
@@ -38,7 +37,6 @@ def _api_status_message(
     reset_info: str,
     suggested_interval: int | None,
 ) -> str:
-    """Build API status recommendation message for a given usage level."""
     if usage_percent >= API_USAGE_CRITICAL:
         return f"API CRITICAL: Only {remaining_calls} calls remaining{reset_info} \u2014 pause automations until reset"
 
@@ -68,7 +66,7 @@ def calculate_api_status_recommendation(
     reset_time_human: str | None = None,
     current_interval_minutes: int | None = None,
 ) -> str:
-    """Calculate SMART recommendation for API status."""
+    """Return an API usage message once usage passes the notice level, else an empty string."""
     if remaining_calls is None or total_calls is None:
         return ""
 
@@ -99,7 +97,6 @@ def calculate_api_quota_planning_insight(
     hours_remaining = remaining_calls / calls_per_hour
     buffer_hours = hours_until_reset - hours_remaining
 
-    # Only trigger if projected to run out > 6 hours before reset
     if buffer_hours < API_QUOTA_BUFFER_HOURS:
         return None
 

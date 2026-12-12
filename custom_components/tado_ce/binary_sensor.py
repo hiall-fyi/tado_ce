@@ -1,4 +1,4 @@
-"""Tado CE binary sensors: home / away, open window, preheat now, connectivity."""
+"""Tado CE binary sensors: home / away, open window, Early Start Active, preheat now, hot water power, connectivity."""
 
 from __future__ import annotations
 
@@ -49,6 +49,7 @@ from .helpers import (
     resolve_home_presence,
 )
 from .insights_device import calculate_connection_recommendation
+from .zone_entity_adder import start_zone_entity_adder
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -69,81 +70,134 @@ async def async_setup_entry(
     _LOGGER.debug("Binary Sensor: setup starting")
     coordinator = entry.runtime_data
     data_loader = coordinator.data_loader
-    home_id = coordinator.home_id
     config_manager = coordinator.config_manager
     zones_info = await hass.async_add_executor_job(data_loader.load_zones_info_file)
 
-    # Check if Smart Comfort is enabled (required for Preheat Now sensor)
-    smart_comfort_enabled = config_manager.get_smart_comfort_enabled()
-
     sensors: list[BinarySensorEntity] = []
+    serial_zones: dict[str, str] = {}
 
     sensors.append(TadoHomeSensor(coordinator))
 
     if zones_info:
-        for zone in zones_info:
-            zone_id = str(zone.get("id"))
-            zone_name = zone.get("name", f"Zone {zone_id}")
-            zone_type = zone.get("type")
+        sensors.extend(_create_window_and_preheat_sensors(coordinator, zones_info, None))
 
-            # Only add open window for heating zones that support it
-            if zone_type == "HEATING":
-                owd = zone.get("openWindowDetection") or {}
-                if owd.get("supported", False):
-                    sensors.append(TadoOpenWindowSensor(coordinator, zone_id, zone_name, zone_type, home_id))
+    bridge_sensor = _create_bridge_connected_sensor(entry, coordinator, zones_info)
+    if bridge_sensor is not None:
+        sensors.append(bridge_sensor)
 
-                # Add Preheat Now sensor if Smart Comfort is enabled
-                if smart_comfort_enabled:
-                    sensors.append(TadoPreheatNowSensor(coordinator, zone_id, zone_name, zone_type, home_id))
-
-    # Bridge connected sensor: local pairing when configured, cloud-only otherwise
-    bridge_serial = entry.options.get("bridge_serial")
-    bridge_auth_key = entry.options.get("bridge_auth_key")
-    if bridge_serial and bridge_auth_key and coordinator.config_manager.get_bridge_enabled():
-        sensors.append(TadoBridgeConnectedSensor(coordinator, bridge_serial))
-        _LOGGER.debug("Binary Sensor: bridge connected sensor created (local)")
-    else:
-        cloud_bridge = _find_bridge_device(zones_info, coordinator.data.get("home_devices"))
-        cloud_serial = (cloud_bridge or {}).get("shortSerialNo")
-        if cloud_serial:
-            sensors.append(TadoBridgeConnectedSensor(coordinator, cloud_serial))
-            _LOGGER.debug("Binary Sensor: bridge connected sensor created (cloud-only)")
-
-    # Device connection sensors (per device)
     if zones_info:
-        _create_device_connection_sensors(coordinator, zones_info, sensors)
+        _create_device_connection_sensors(coordinator, zones_info, sensors, None, serial_zones)
 
-    # Hot water power sensors (per HOT_WATER zone)
     zones_data = await hass.async_add_executor_job(data_loader.load_zones_file)
-    if zones_data:
-        zone_states = zones_data.get("zoneStates") or {}
-        zone_types = {str(z.get("id")): z.get("type") or "" for z in (zones_info or [])}
-        zone_names = {str(z.get("id")): z.get("name", f"Zone {z.get('id')}") for z in (zones_info or [])}
-        for zone_id in zone_states:
-            if zone_types.get(zone_id) == "HOT_WATER":
-                zone_name = zone_names.get(zone_id, f"Zone {zone_id}")
-                sensors.append(TadoHotWaterPowerBinarySensor(coordinator, zone_id, zone_name))
+    sensors.extend(_create_hot_water_power_sensors(coordinator, zones_info, zones_data, None))
 
-    # HomeKit connected sensor (when homekit_enabled)
     if config_manager.get_homekit_enabled():
         sensors.append(TadoHomeKitConnectedSensor(coordinator))
         _LOGGER.debug("Binary Sensor: HomeKit connected sensor created")
 
-    # `update_before_add=False`, `self.hass` isn't wired up yet, so
-    # the entity's `update()` would fail on a coordinator-data read.
+    # `self.hass` is not wired up yet, so `update()` would fail on a coordinator-data read.
     async_add_entities(sensors, False)
     _LOGGER.info("Binary Sensor: created %d entity(ies)", len(sensors))
 
+    bridge_created = {"done": bridge_sensor is not None}
+    bridge_rooms: set[str] = set()
 
-# Internet Bridge / Gateway device types as they appear in the home device
-# list. A GW bridge has no Bridge API (that boundary is TADO_BRIDGE_MODELS),
-# but it still lists here with its own connectionState, so reading its online
-# flag is valid and independent of the Bridge-API boundary.
+    def build_room_sensors(zone_ids: frozenset[str]) -> list[BinarySensorEntity]:
+        current = data_loader.load_zones_info_file() or []
+        room_sensors = _create_window_and_preheat_sensors(coordinator, current, zone_ids)
+        pending = dict(serial_zones)
+        _create_device_connection_sensors(coordinator, current, room_sensors, zone_ids, pending)
+        room_sensors.extend(_create_hot_water_power_sensors(coordinator, current, data_loader.load_zones_file(), zone_ids))
+        late_bridge = None if bridge_created["done"] else _create_bridge_connected_sensor(entry, coordinator, current)
+        if late_bridge is not None:
+            room_sensors.append(late_bridge)
+            bridge_created["done"] = True
+            bridge_rooms.update(zone_ids)
+        serial_zones.update(pending)
+        return room_sensors
+
+    def forget_room_serials(zone_id: str) -> None:
+        for serial in [s for s, z in serial_zones.items() if z == zone_id]:
+            del serial_zones[serial]
+        if zone_id in bridge_rooms:
+            bridge_rooms.discard(zone_id)
+            bridge_created["done"] = zone_id in adder.known
+
+    adder = start_zone_entity_adder(
+        hass, entry, coordinator, async_add_entities, build_room_sensors, "Binary Sensor",
+        # Connection sensors are left out so they do not count a hot water room as built.
+        [s for s in sensors if not isinstance(s, TadoDeviceConnectionBinarySensor)],
+        update_before_add=False, on_forget=forget_room_serials,
+    )
+
+
+def _create_window_and_preheat_sensors(
+    coordinator: TadoDataUpdateCoordinator, zones_info: list[dict[str, Any]], zone_ids: frozenset[str] | None,
+) -> list[BinarySensorEntity]:
+    smart_comfort_enabled = coordinator.config_manager.get_smart_comfort_enabled()
+    home_id = coordinator.home_id
+    sensors: list[BinarySensorEntity] = []
+    for zone in zones_info:
+        zone_id = str(zone.get("id"))
+        if zone_ids is not None and zone_id not in zone_ids:
+            continue
+        zone_name = zone.get("name", f"Zone {zone_id}")
+        zone_type = zone.get("type")
+
+        if zone_type == "HEATING":
+            owd = zone.get("openWindowDetection") or {}
+            if owd.get("supported", False):
+                sensors.append(TadoOpenWindowSensor(coordinator, zone_id, zone_name, zone_type, home_id))
+
+            early_start = zone.get("earlyStart") or {}
+            if early_start.get("supported", True):
+                sensors.append(TadoEarlyStartActiveSensor(coordinator, zone_id, zone_name, zone_type, home_id))
+
+            if smart_comfort_enabled:
+                sensors.append(TadoPreheatNowSensor(coordinator, zone_id, zone_name, zone_type, home_id))
+    return sensors
+
+
+def _create_bridge_connected_sensor(
+    entry: TadoConfigEntry, coordinator: TadoDataUpdateCoordinator, zones_info: list[dict[str, Any]] | None,
+) -> TadoBridgeConnectedSensor | None:
+    bridge_serial = entry.options.get("bridge_serial")
+    bridge_auth_key = entry.options.get("bridge_auth_key")
+    if bridge_serial and bridge_auth_key and coordinator.config_manager.get_bridge_enabled():
+        _LOGGER.debug("Binary Sensor: bridge connected sensor created (local)")
+        return TadoBridgeConnectedSensor(coordinator, bridge_serial)
+    cloud_bridge = _find_bridge_device(zones_info, coordinator.data.get("home_devices"))
+    cloud_serial = (cloud_bridge or {}).get("shortSerialNo")
+    if cloud_serial:
+        _LOGGER.debug("Binary Sensor: bridge connected sensor created (cloud-only)")
+        return TadoBridgeConnectedSensor(coordinator, cloud_serial)
+    return None
+
+
+def _create_hot_water_power_sensors(
+    coordinator: TadoDataUpdateCoordinator,
+    zones_info: list[dict[str, Any]] | None,
+    zones_data: dict[str, Any] | None,
+    zone_ids: frozenset[str] | None,
+) -> list[BinarySensorEntity]:
+    sensors: list[BinarySensorEntity] = []
+    if not zones_data:
+        return sensors
+    zone_types = {str(z.get("id")): z.get("type") or "" for z in (zones_info or [])}
+    zone_names = {str(z.get("id")): z.get("name", f"Zone {z.get('id')}") for z in (zones_info or [])}
+    for zone_id in zones_data.get("zoneStates") or {}:
+        if zone_ids is not None and zone_id not in zone_ids:
+            continue
+        if zone_types.get(zone_id) == "HOT_WATER":
+            sensors.append(TadoHotWaterPowerBinarySensor(coordinator, zone_id, zone_names.get(zone_id, f"Zone {zone_id}")))
+    return sensors
+
+
+# A GW bridge has no Bridge API (TADO_BRIDGE_MODELS) but still lists its own connectionState, so its online flag is valid.
 _BRIDGE_DEVICE_TYPES = ("IB01", "IB02", "GW01", "GW02", "GW03")
 
 
 def _find_bridge_in_home_devices(home_devices: list[Any] | None) -> dict[str, Any] | None:
-    """Return the bridge (Internet Bridge / Gateway) entry from a home device list."""
     for dev in home_devices or []:
         if isinstance(dev, dict) and dev.get("deviceType") in _BRIDGE_DEVICE_TYPES:
             return dev
@@ -153,7 +207,6 @@ def _find_bridge_in_home_devices(home_devices: list[Any] | None) -> dict[str, An
 def _find_bridge_device(
     zones_info: list[Any] | None, home_devices: list[Any] | None,
 ) -> dict[str, Any] | None:
-    """Return the bridge/gateway device dict from either a zone's own devices or the home level."""
     for zone in zones_info or []:
         for dev in zone.get("devices") or []:
             if isinstance(dev, dict) and dev.get("deviceType") in _BRIDGE_DEVICE_TYPES:
@@ -165,8 +218,10 @@ def _create_device_connection_sensors(
     coordinator: TadoDataUpdateCoordinator,
     zones_info: list[dict[str, Any]],
     sensors: list[BinarySensorEntity],
+    zone_ids: frozenset[str] | None = None,
+    serial_zones: dict[str, str] | None = None,
 ) -> None:
-    """Create device connection binary sensors (one per device)."""
+    built = serial_zones if serial_zones is not None else {}
     device_zones: dict[str, list[tuple[str, str, str, dict[str, Any]]]] = {}
     for zone in zones_info:
         zone_id = str(zone.get("id"))
@@ -178,17 +233,20 @@ def _create_device_connection_sensors(
                 device_zones.setdefault(serial, []).append((zone_id, zone_name, zone_type, device))
 
     _type_priority = {"HEATING": 0, "AIR_CONDITIONING": 1}
-    for zone_list in device_zones.values():
+    for serial, zone_list in device_zones.items():
         zone_list.sort(key=lambda item: _type_priority.get(item[2], 2))
         zone_id, zone_name, zone_type, device = zone_list[0]
+        if serial in built or (zone_ids is not None and zone_id not in zone_ids):
+            continue
         if "connectionState" in device:
+            built[serial] = zone_id
             sensors.append(
                 TadoDeviceConnectionBinarySensor(coordinator, zone_id, zone_name, zone_type, device, zones_info),
             )
 
 
 class TadoHomeSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpdateCoordinator"], BinarySensorEntity):
-    """Binary sensor for Tado Home/Away status (reads home_state.json with zones.json fallback)."""
+    """Binary sensor for the Tado Home/Away presence."""
 
     _attr_has_entity_name = True
 
@@ -201,15 +259,13 @@ class TadoHomeSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpda
         self._attr_entity_category = get_entity_category(_meta)
         self._data_present = False
         self._attr_is_on = None
-        # Use hub device info for global entities
         self._attr_device_info = get_hub_device_info(coordinator.home_id)
         self._tado_mode: str | None = None
-        self._presence_locked: bool | None = None  # Track if presence is locked (manual override)
-        self._data_source: str | None = None  # Track which data source is being used
+        self._presence_locked: bool | None = None
+        self._data_source: str | None = None
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -224,7 +280,7 @@ class TadoHomeSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpda
 
     @callback
     def update(self) -> None:
-        """Update from home_state.json (primary) or zones.json (fallback)."""
+        """Resolve presence from the coordinator's home state, else the first zone's tadoMode."""
         try:
             resolved = resolve_home_presence(self.coordinator.data, self.coordinator.last_zone_fetch_ts())
             if resolved is None:
@@ -235,6 +291,7 @@ class TadoHomeSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpda
             self._tado_mode = presence
             self._data_present = True
         except Exception as e:
+            # Broad on purpose: one entity failing must not take the other entities down, the next poll retries.
             _LOGGER.warning(
                 "Binary Sensor: home / away update failed (%s), "
                 "marking unavailable until the next poll",
@@ -274,7 +331,6 @@ class TadoOpenWindowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -315,6 +371,7 @@ class TadoOpenWindowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
 
             self._data_present = True
         except Exception:
+            # Broad on purpose: one entity failing must not take the other entities down, the next poll retries.
             _LOGGER.debug(
                 "Binary Sensor: zone %s open-window update failed, "
                 "marking unavailable until the next poll",
@@ -324,8 +381,68 @@ class TadoOpenWindowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
             self._data_present = False
 
 
+class TadoEarlyStartActiveSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpdateCoordinator"], BinarySensorEntity):
+    """Binary sensor that is on while Tado preheats the room (Early Start)."""
+
+    _attr_has_entity_name = True
+
+    def __init__(
+        self,
+        coordinator: TadoDataUpdateCoordinator,
+        zone_id: str,
+        zone_name: str,
+        zone_type: str = "HEATING",
+        home_id: str = "",
+    ) -> None:
+        super().__init__(coordinator)
+        _meta = ENTITY_REGISTRY["binary_sensor_early_start_active"]
+        self._zone_id = zone_id
+        self._zone_name = zone_name
+        self._zone_type = zone_type
+        self._attr_translation_key = _meta.translation_key
+        self._attr_unique_id = f"tado_ce_{home_id}_{_meta.unique_id_suffix.format(zone_id=zone_id)}"
+        self._data_present = False
+        self._attr_is_on = None
+        self._end: str | None = None
+        self._attr_device_info = get_zone_device_info(zone_id, zone_name, zone_type, home_id)
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self.update()
+        self.async_write_ha_state()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return extra state attributes."""
+        return {"end": self._end}
+
+    @callback
+    def update(self) -> None:
+        """Update entity state from coordinator data."""
+        try:
+            zone_data = get_zone_state(self.coordinator.data or {}, self._zone_id)
+
+            if not zone_data:
+                self._data_present = False
+                return
+
+            preparation = zone_data.get("preparation")
+            # The Tado app treats any object as preheating, an empty one too.
+            self._attr_is_on = isinstance(preparation, dict)
+            self._end = preparation.get("end") if isinstance(preparation, dict) else None
+            self._data_present = True
+        except Exception:
+            # Broad on purpose: one entity failing must not take the other entities down, the next poll retries.
+            _LOGGER.debug(
+                "Binary Sensor: zone %s early-start-active update failed, "
+                "marking unavailable until the next poll",
+                self._zone_id,
+                exc_info=True,
+            )
+            self._data_present = False
+
+
 def _parse_preheat_start(time_str: str, now: datetime, days_ahead: int = 0) -> datetime:
-    """Return the tz-aware datetime for an advisor "HH:MM" on now's date plus days_ahead (ValueError if unparseable)."""
     parsed = datetime.strptime(time_str, "%H:%M")
     day = now + timedelta(days=days_ahead)
     return day.replace(hour=parsed.hour, minute=parsed.minute, second=0, microsecond=0)
@@ -357,7 +474,6 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
         self._attr_is_on = None
         self._attr_device_info = get_zone_device_info(zone_id, zone_name, zone_type, home_id)
 
-        # Attributes for debugging/display
         self._recommended_start = None
         self._target_time = None
         self._target_temp = None
@@ -368,7 +484,6 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -395,10 +510,8 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
                 self._data_present = False
                 return
 
-            # Read preheat advisor data from coordinator (published by TadoPreheatAdvisorSensor)
             preheat_data = self.coordinator.get_entity_data(self._zone_id, ENTITY_DATA_PREHEAT_ADVISOR)
 
-            # Copy attributes from preheat advisor data
             if preheat_data:
                 self._target_time = preheat_data.get("target_time")
                 self._target_temp = preheat_data.get("target_temperature")
@@ -407,7 +520,6 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
                 self._confidence = preheat_data.get("confidence", "unknown")
                 self._is_tomorrow = preheat_data.get("is_tomorrow", False)
 
-            # Check for non-actionable states
             non_actionable_states = (
                 "unavailable",
                 "unknown",
@@ -425,7 +537,6 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
                 self._recommended_start = None
                 return
 
-            # If preheat is for a future day, never trigger
             if self._is_tomorrow:
                 self._attr_is_on = False
                 self._data_present = True
@@ -438,8 +549,7 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
                     start_at = None
                 return
 
-            # Parse recommended start time (format: "HH:MM")
-            # Note: UFH buffer is already applied in TadoPreheatAdvisorSensor
+            # The advisor sensor has already applied the UFH buffer to this start time.
             try:
                 recommended_str = preheat_state_val
                 now = dt_util.now()
@@ -447,7 +557,6 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
 
                 self._recommended_start = recommended_str
 
-                # Check if it's time to preheat
                 self._attr_is_on = now >= recommended_time
                 self._data_present = True
                 start_at = recommended_time
@@ -465,6 +574,7 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
                 self._recommended_start = None
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not take the other entities down, the next poll retries.
             _LOGGER.debug(
                 "Binary Sensor: zone %s preheat-now update failed "
                 "(%s), marking unavailable until the next poll",
@@ -475,8 +585,7 @@ class TadoPreheatNowSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDa
             manager = self.coordinator.adaptive_preheat_manager
             if manager is not None:
                 manager.schedule_start(self._zone_id, start_at)
-            # Publish computed state to coordinator for cross-component access
-            # (used by AdaptivePreheatManager initial state check)
+            # Published for AdaptivePreheatManager's initial state check.
             if self._data_present:
                 self.coordinator.publish_entity_data(
                     self._zone_id,
@@ -522,7 +631,6 @@ class TadoDeviceConnectionBinarySensor(
         self._data_present = True
         self._attr_device_info = get_zone_device_info(zone_id, zone_name, zone_type, coordinator.home_id)
 
-        # Add device suffix to distinguish multiple devices in the same zone
         suffix = get_device_name_suffix(zone_id, self._device_serial, self._device_type, zones_info or [])
         if suffix:
             _meta_suffixed = ENTITY_REGISTRY["binary_sensor_connection_suffixed"]
@@ -550,7 +658,6 @@ class TadoDeviceConnectionBinarySensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -601,8 +708,7 @@ class TadoDeviceConnectionBinarySensor(
 
                             self._data_present = True
                             return
-            # Device serial no longer present in the account: unavailable, and
-            # drop the last-known state so no stale value lingers.
+            # Serial no longer in the account: unavailable, and the last-known state is dropped so no stale value lingers.
             self._attr_is_on = None
             self._data_present = False
         except (KeyError, TypeError, AttributeError) as err:
@@ -643,13 +749,11 @@ class TadoHotWaterPowerBinarySensor(PerEntityAvailabilityMixin, CoordinatorEntit
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self._update_from_zone_data()
         self.async_write_ha_state()
 
     @callback
     def _update_from_zone_data(self) -> None:
-        """Update entity state from coordinator data."""
         try:
             data = self.coordinator.data
             if data:
@@ -662,6 +766,7 @@ class TadoHotWaterPowerBinarySensor(PerEntityAvailabilityMixin, CoordinatorEntit
                     return
             self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not take the other entities down, the next poll retries.
             _LOGGER.debug(
                 "Binary Sensor: zone %s hot water power update "
                 "failed, marking unavailable until the next poll",
@@ -701,7 +806,6 @@ class TadoHomeKitConnectedSensor(CoordinatorEntity["TadoDataUpdateCoordinator"],
             except (ValueError, TypeError):
                 _LOGGER.debug("binary_sensor: corrupt last_connected %r, omitting uptime", stats.get("last_connected"))
 
-        # Mapped/unmapped zone counts
         mapped_zones = 0
         unmapped_zones = 0
         if client and hasattr(client, "zone_aid_map"):
@@ -727,7 +831,6 @@ class TadoHomeKitConnectedSensor(CoordinatorEntity["TadoDataUpdateCoordinator"],
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         client = self.coordinator.homekit_client
         if client is None:
             self._attr_is_on = False
@@ -761,16 +864,6 @@ class TadoBridgeConnectedSensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """State = the bridge's real online flag.
-
-        Primary: `bridgeConnected` from the bridge-auth poll (zero cloud quota),
-        present whenever a boiler-side device is wired and local pairing is
-        configured. Fallback: the bridge/gateway device's own `connectionState`
-        from zones_info or the home device list, used whenever the primary
-        isn't a plain bool: no local pairing configured, the first local poll
-        hasn't landed yet, or a boiler-less body collapsed without
-        `bridgeConnected`.
-        """
         data = self.coordinator.data or {}
         bridge = data.get("bridge")
         flag = bridge.get("bridgeConnected") if isinstance(bridge, dict) else None
@@ -783,14 +876,7 @@ class TadoBridgeConnectedSensor(
 
     @property
     def available(self) -> bool:
-        """Available when we can actually observe the bridge.
-
-        Locally paired: the health tracker records whether recent bridge API
-        calls succeeded, only flipping to disconnected after several
-        consecutive failures so a single transient timeout doesn't flap this.
-        Cloud-only (no health tracker, since nothing is polling it locally):
-        falls back to whether the coordinator's last cloud sync succeeded.
-        """
+        """Return the bridge health tracker's connected flag, or the last cloud sync result when there is no tracker."""
         health = self.coordinator.bridge_health_tracker
         if health is not None:
             return health.state.is_connected

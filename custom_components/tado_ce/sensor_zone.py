@@ -15,7 +15,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .climate_helpers import ac_power_percentage
+from .climate_helpers import ac_power_percentage, read_external_sensor, subscribe_external_sensors
 from .const import OPEN_WINDOW_DEFAULT_TEMP, SIGNAL_HOMEKIT_UPDATE
 from .device_manager import get_hub_device_info, get_zone_device_info
 from .entity_registry import ENTITY_REGISTRY, get_entity_category
@@ -28,9 +28,15 @@ from .helpers import (
 from .zone_signals import owes_held_on, resolve_zone_card_target, zone_power
 
 if TYPE_CHECKING:
+    from homeassistant.core import CALLBACK_TYPE, Event
+    from homeassistant.helpers.event import EventStateChangedData
+
     from .coordinator import TadoDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+
+_FOLLOW_EXTERNAL_KEY = "zone_sensors_follow_external"
+_FOLLOW_EXTERNAL_TRIGGER_KEYS = (_FOLLOW_EXTERNAL_KEY, "external_temp_sensor", "external_humidity_sensor")
 
 
 class TadoZoneSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpdateCoordinator"], SensorEntity):
@@ -64,16 +70,15 @@ class TadoZoneSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpda
 
     @callback
     def _handle_homekit_signal(self, zone_id: str) -> None:
-        """Handle HomeKit data update for this zone."""
         if zone_id != self._zone_id:
             return
         self._handle_coordinator_update()
 
     def _get_zone_data(self) -> dict[str, Any] | None:
-        """Read this zone's data, layering fresh HomeKit readings on top of cloud."""
         try:
             zone_data = get_zone_state(self.coordinator.data, self._zone_id)
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, None makes this entity unavailable and the next update retries.
             _LOGGER.debug(
                 "Zone Sensor: could not read zone %s data, returning "
                 "None so the entity falls back to unavailable",
@@ -86,7 +91,6 @@ class TadoZoneSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpda
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         zone_data = self._get_zone_data()
         if zone_data:
             self._update_from_zone_data(zone_data)
@@ -101,17 +105,70 @@ class TadoZoneSensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataUpda
 
     @property
     def _base_zone_attributes(self) -> dict[str, str]:
-        """Base extra_state_attributes shared by all zone sensors."""
         from .format_helpers import format_zone_type
 
         return {"zone_type": format_zone_type(self._zone_type)}
 
 
-class TadoTemperatureSensor(TadoZoneSensor):
+class _ExternalFollowSensor(TadoZoneSensor):
+    _external_config_key = ""
+
+    def __init__(
+        self, coordinator: TadoDataUpdateCoordinator, zone_id: str, zone_name: str, zone_type: str = "HEATING",
+    ) -> None:
+        super().__init__(coordinator, zone_id, zone_name, zone_type)
+        self._external_active = False
+        self._external_unsubs: list[CALLBACK_TYPE] = []
+
+    async def async_added_to_hass(self) -> None:
+        """Listen for zone option changes and subscribe to the bound sensor while the option is on."""
+        await super().async_added_to_hass()
+        zcm = self.coordinator.zone_config_manager
+        if zcm:
+            self.async_on_remove(zcm.add_listener(self._handle_zone_config_change))
+        self._subscribe_external()
+        self.async_on_remove(self._unsubscribe_external)
+
+    def _follows_external(self) -> bool:
+        zcm = self.coordinator.zone_config_manager
+        if not zcm or self._zone_type not in ("HEATING", "AIR_CONDITIONING"):
+            return False
+        return bool(zcm.get_zone_value(self._zone_id, _FOLLOW_EXTERNAL_KEY, False) is True)
+
+    def _read_external(self) -> float | None:
+        if not self._follows_external():
+            return None
+        return read_external_sensor(
+            self.hass, self.coordinator.zone_config_manager, self._zone_id, self._external_config_key,
+        )
+
+    def _unsubscribe_external(self) -> None:
+        for unsub in self._external_unsubs:
+            unsub()
+        self._external_unsubs = []
+
+    def _subscribe_external(self) -> None:
+        self._unsubscribe_external()
+        if self._follows_external():
+            self._external_unsubs = subscribe_external_sensors(self, self._zone_id, self._handle_external_change)
+
+    @callback
+    def _handle_external_change(self, event: Event[EventStateChangedData]) -> None:
+        self._handle_coordinator_update()
+
+    @callback
+    def _handle_zone_config_change(self, zone_id: str, key: str, value: Any) -> None:
+        if zone_id == self._zone_id and key in _FOLLOW_EXTERNAL_TRIGGER_KEYS:
+            self._subscribe_external()
+            self._handle_coordinator_update()
+
+
+class TadoTemperatureSensor(_ExternalFollowSensor):
     """Represent a Tado zone temperature sensor."""
 
     _attr_has_entity_name = True
     _merge_purpose = "display"
+    _external_config_key = "external_temp_sensor"
 
     def __init__(
         self, coordinator: TadoDataUpdateCoordinator, zone_id: str, zone_name: str, zone_type: str = "HEATING",
@@ -138,7 +195,6 @@ class TadoTemperatureSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Mark unavailable if no temperature data (HOT_WATER combi boilers)."""
         zone_data = self._get_zone_data()
         if zone_data:
             self._update_from_zone_data(zone_data)
@@ -152,6 +208,10 @@ class TadoTemperatureSensor(TadoZoneSensor):
     def _update_from_zone_data(self, zone_data: dict[str, Any]) -> None:
         sensor_data = zone_data.get("sensorDataPoints") or {}
         new_value = (sensor_data.get("insideTemperature") or {}).get("celsius")
+        external = self._read_external()
+        self._external_active = external is not None
+        if external is not None:
+            new_value = external
         if new_value != self._attr_native_value:
             _LOGGER.debug(
                 "Zone Sensor: zone %s temperature %s → %s°C (source %s)",
@@ -160,7 +220,10 @@ class TadoTemperatureSensor(TadoZoneSensor):
         self._attr_native_value = new_value
 
     def _update_homekit_attributes(self) -> None:
-        """Surface `data_source` + `last_homekit_update` for the user."""
+        if self._external_active:
+            self._data_source = "external"
+            self._last_homekit_update = None
+            return
         try:
             provider = self.coordinator.homekit_provider
             reconciler = self.coordinator.state_reconciler
@@ -181,17 +244,17 @@ class TadoTemperatureSensor(TadoZoneSensor):
                     self._last_homekit_update = observed.isoformat() if observed else None
                     return
         except AttributeError:
-            # Coordinator / provider not fully initialised on first
-            # poll; fall through to the cloud default.
+            # The coordinator or provider may not be set up yet on the first poll, so the cloud default applies.
             pass
         self._data_source = "cloud"
         self._last_homekit_update = None
 
 
-class TadoHumiditySensor(TadoZoneSensor):
+class TadoHumiditySensor(_ExternalFollowSensor):
     """Represent a Tado zone humidity sensor."""
 
     _attr_has_entity_name = True
+    _external_config_key = "external_humidity_sensor"
 
     def __init__(
         self, coordinator: TadoDataUpdateCoordinator, zone_id: str, zone_name: str, zone_type: str = "HEATING",
@@ -217,7 +280,6 @@ class TadoHumiditySensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Mark unavailable if no humidity data."""
         zone_data = self._get_zone_data()
         if zone_data:
             self._update_from_zone_data(zone_data)
@@ -231,6 +293,10 @@ class TadoHumiditySensor(TadoZoneSensor):
     def _update_from_zone_data(self, zone_data: dict[str, Any]) -> None:
         sensor_data = zone_data.get("sensorDataPoints") or {}
         new_value = (sensor_data.get("humidity") or {}).get("percentage")
+        external = self._read_external()
+        self._external_active = external is not None
+        if external is not None:
+            new_value = external
         if new_value != self._attr_native_value:
             _LOGGER.debug(
                 "Zone Sensor: zone %s humidity %s → %s%% (source %s)",
@@ -239,7 +305,10 @@ class TadoHumiditySensor(TadoZoneSensor):
         self._attr_native_value = new_value
 
     def _update_homekit_attributes(self) -> None:
-        """Report where the value came from: HomeKit when the published cloud humidity is missing, else cloud."""
+        if self._external_active:
+            self._data_source = "external"
+            self._last_homekit_update = None
+            return
         zone = get_zone_state(self.coordinator.data, self._zone_id) or {}
         cloud = ((zone.get("sensorDataPoints") or {}).get("humidity") or {}).get("percentage")
         self._data_source = "homekit" if cloud is None and self._attr_native_value is not None else "cloud"
@@ -322,7 +391,6 @@ class TadoBoilerFlowTemperatureSensor(
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         try:
             if not self.coordinator.data:
                 self._data_present = False
@@ -334,6 +402,7 @@ class TadoBoilerFlowTemperatureSensor(
             self._source_zone = source
             self._data_present = flow_temp is not None
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Zone Sensor: boiler flow temperature update failed, "
                 "marking unavailable until the next poll",
@@ -362,12 +431,10 @@ class TadoTargetTempSensor(TadoZoneSensor):
     @callback
     def _update_from_zone_data(self, zone_data: dict[str, Any]) -> None:
         setting = zone_data.get("setting") or {}
-        ledger = getattr(self.coordinator, "write_ledger", None)
-        held_target = ledger.owed_target(self._zone_id) if ledger is not None and owes_held_on(self.coordinator, self._zone_id) else None
+        held_target = self.coordinator.write_ledger.owed_target(self._zone_id) if owes_held_on(self.coordinator, self._zone_id) else None
         if setting.get("power") == "ON":
             celsius = (setting.get("temperature") or {}).get("celsius")
             if celsius is not None:
-                # Follows the cloud target while the cloud says ON, even when HomeKit says OFF and the card shows frost.
                 celsius, _ = resolve_zone_card_target(
                     self.coordinator, self._zone_id, cloud_celsius=celsius,
                     power=zone_power(self.coordinator, self._zone_id),
@@ -375,13 +442,12 @@ class TadoTargetTempSensor(TadoZoneSensor):
                 )
             self._attr_native_value = celsius
         elif held_target is not None:
-            # Tado still shows the room off, but our own held switch-on is newer than that data.
+            # A switch-on of ours is held and newer than the cloud OFF.
             self._attr_native_value = held_target
         elif zone_data.get("overlayType") == "MANUAL" or self._zone_type == "HEATING":
-            # A heating zone the cloud says is OFF shows frost protection, as does a manual AC OFF.
+            # Frost protection is shown for an OFF heating zone and for a manual AC OFF.
             self._attr_native_value = OPEN_WINDOW_DEFAULT_TEMP
         else:
-            # AC schedule/Away OFF: no target to show; the AC card keeps its last setpoint, a separate question.
             self._attr_native_value = None
 
 
@@ -422,7 +488,7 @@ class TadoOverlaySensor(TadoZoneSensor):
         setting = zone_data.get("setting") or {}
         power = setting.get("power")
 
-        # Tado still shows the room off, but our own held switch-on is newer than that data.
+        # A cloud OFF is stale while a switch-on of ours is held.
         if power == "OFF" and not owes_held_on(self.coordinator, self._zone_id):
             self._attr_native_value = "Off"
         elif overlay_type == "MANUAL":
@@ -440,9 +506,7 @@ class TadoOverlaySensor(TadoZoneSensor):
             self._overlay_remaining = None
 
         if self._overlay_expiry:
-            # Timer overlays revert to the schedule, but the schedule
-            # target at that moment isn't deterministic from the zone
-            # snapshot alone, so leave next_temp blank.
+            # A timer overlay reverts to the schedule, whose target at that moment the zone snapshot does not give, so next_temp stays blank.
             self._next_change = self._overlay_expiry
             self._next_temp = None
         else:

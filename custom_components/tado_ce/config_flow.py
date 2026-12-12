@@ -1,4 +1,4 @@
-"""Tado CE config flow: OAuth device authorisation + manual-token + reauth flow."""
+"""Config flow for Tado CE with device authorisation, manual token, reauth and reconfigure."""
 
 from __future__ import annotations
 
@@ -36,6 +36,12 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+_MAY_STILL_RUN = (
+    config_entries.ConfigEntryState.LOADED,
+    config_entries.ConfigEntryState.UNLOAD_IN_PROGRESS,
+    config_entries.ConfigEntryState.FAILED_UNLOAD,
+)
+
 
 class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Tado CE."""
@@ -53,6 +59,8 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._refresh_token: str | None = None
         self._homes: list[dict[str, Any]] = []
         self._check_count: int = 0
+        self._wait_task: asyncio.Task[str] | None = None
+        self._wait_outcome: str = "error"
 
     @staticmethod
     @callback
@@ -61,7 +69,7 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return TadoCEOptionsFlow(config_entry)
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Handle the initial step: show auth method menu (unique_id set later in _create_entry)."""
+        """Handle the initial step by showing the sign-in method menu."""
         return self.async_show_menu(
             step_id="user",
             menu_options=["device_auth", "manual_token"],
@@ -76,6 +84,7 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self._request_device_code()
                 return await self.async_step_authorize()
             except Exception:
+                # Broad on purpose: any failure of the sign-in request shows an error on the form and the user can retry.
                 _LOGGER.warning(
                     "Config Flow: device-code request failed, the "
                     "user will see 'cannot_connect' and can retry",
@@ -133,6 +142,7 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
                     errors["base"] = "rate_limited"
                 except Exception:
+                    # Broad on purpose: any failure of the token check shows an error on the form and the user can retry.
                     _LOGGER.warning(
                         "Config Flow: manual-token validation "
                         "failed unexpectedly, user will see "
@@ -158,7 +168,6 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def _request_device_code(self) -> None:
-        """Request device code from Tado."""
         session = async_get_clientsession(self.hass)
 
         async with session.post(
@@ -173,10 +182,13 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
             data = await resp.json()
             self._device_code = data.get("device_code")
+            self._access_token = None
+            self._refresh_token = None
+            self._homes = []
+            self._check_count = 0
             self._user_code = data.get("user_code")
             self._verify_url = data.get("verification_uri_complete")
-            # Workaround: Tado sometimes returns URL without /authorize path,
-            # patch the path so the verification link opens the device flow page.
+            # Tado sometimes returns the URL without the /authorize path, so the path is patched in to open the device page.
             if self._verify_url and "/device?" in self._verify_url and "/oauth2/" not in self._verify_url:
                 self._verify_url = self._verify_url.replace(
                     "/device?",
@@ -189,48 +201,83 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 raise Exception("No device code in response")
 
     async def async_step_authorize(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Show authorization URL and wait for user to authorize."""
-        errors = {}
+        """Wait on a progress screen until Tado confirms the new sign-in."""
+        return await self._async_wait_step("authorize")
 
-        if user_input is not None:
-            # User clicked Submit: poll Tado to see if they've
-            # completed the device-code grant on the web side.
+    async def _async_wait_for_grant(self) -> str:
+        for _ in range(-(-self._expires_in // self._interval)):
             self._check_count += 1
-            _LOGGER.debug(
-                "Config Flow: checking device-code authorisation "
-                "status (attempt %s)",
-                self._check_count,
-            )
-
+            _LOGGER.debug("Config Flow: checking device-code authorisation status (attempt %s)", self._check_count)
             result = await self._check_authorization()
+            if result != "pending":
+                return result
+            await asyncio.sleep(self._interval)
+        return "expired"
 
-            if result == "success":
-                _LOGGER.debug("Config Flow: device-code authorisation succeeded")
-                return await self.async_step_select_home()
-            if result == "pending":
-                # Still waiting - show form again with hint
-                errors["base"] = "auth_pending"
-            elif result == "expired":
-                return self.async_abort(reason="timeout")
-            elif result == "rate_limited":
-                errors["base"] = "rate_limited"
-            else:
-                errors["base"] = "authorization_failed"
+    async def _async_wait_step(self, step_id: str) -> ConfigFlowResult:
+        if self._wait_task is None:
+            self._wait_task = self.hass.async_create_task(self._async_wait_for_grant(), "tado_ce device-code wait")
+        if not self._wait_task.done():
+            return self.async_show_progress(
+                step_id=step_id,
+                progress_action="wait_for_tado",
+                description_placeholders={"url": self._verify_url},  # type: ignore[dict-item]
+                progress_task=self._wait_task,
+            )
+        self._wait_outcome = self._wait_task.result()
+        self._wait_task = None
+        return self.async_show_progress_done(next_step_id="authorize_done")
 
-        return self.async_show_form(
-            step_id="authorize",
-            data_schema=vol.Schema({}),
-            description_placeholders={
-                "url": self._verify_url,  # type: ignore[dict-item]
-            },
-            errors=errors,
-        )
+    async def async_step_authorize_done(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Route the finished wait to the next step by its outcome."""
+        if self._wait_outcome == "success":
+            if self.source == config_entries.SOURCE_REAUTH:
+                _LOGGER.debug("Config Flow: reauth authorisation succeeded")
+                return await self._async_finish_reauth()
+            if self.source == config_entries.SOURCE_RECONFIGURE:
+                _LOGGER.debug("Config Flow: reconfigure authorisation succeeded")
+                return await self.async_step_reconfigure_confirm()
+            _LOGGER.debug("Config Flow: device-code authorisation succeeded")
+            return await self.async_step_select_home()
+        if self._wait_outcome == "expired":
+            return self.async_abort(reason="timeout")
+        reason = "rate_limited" if self._wait_outcome == "rate_limited" else "authorization_failed"
+        return self.async_show_form(step_id="authorize_failed", data_schema=vol.Schema({}), errors={"base": reason})
+
+    async def async_step_authorize_failed(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Show the failed sign-in and wait again on Submit."""
+        if user_input is None:
+            return self.async_show_form(step_id="authorize_failed", data_schema=vol.Schema({}))
+        if self.source == config_entries.SOURCE_REAUTH:
+            step_id = "reauth_authorize"
+        elif self.source == config_entries.SOURCE_RECONFIGURE:
+            step_id = "reconfigure_authorize"
+        else:
+            step_id = "authorize"
+        if not (self._access_token and self._refresh_token):
+            try:
+                await self._request_device_code()
+            except Exception:
+                # Broad on purpose: any failure of the sign-in request shows an error form and the user can retry.
+                _LOGGER.warning(
+                    "Config Flow: device-code request failed, user will see 'cannot_connect' and can retry",
+                    exc_info=True,
+                )
+                return self.async_show_form(
+                    step_id="authorize_failed",
+                    data_schema=vol.Schema({}),
+                    errors={"base": "cannot_connect"},
+                )
+        return await self._async_wait_step(step_id)
 
     async def _check_authorization(self) -> str:
-        """Poll Tado's token endpoint to see if the device-code grant has been authorised."""
         session = async_get_clientsession(self.hass)
 
         try:
+            if self._access_token and self._refresh_token and not self._homes:
+                await self._fetch_homes()
+                return "success"
+
             async with session.post(
                 AUTH_ENDPOINT_TOKEN,
                 data={
@@ -266,9 +313,7 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if error == "authorization_pending":
                         return "pending"
                     if error == "slow_down":
-                        # RFC 8628 §3.5: back off before the next
-                        # poll so Tado doesn't escalate to a hard
-                        # rate limit.
+                        # RFC 8628 section 3.5 asks for a back off, so Tado does not escalate to a hard rate limit.
                         await asyncio.sleep(5)
                         return "pending"
                     if error == "expired_token":
@@ -290,6 +335,7 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return "rate_limited"
 
         except Exception:
+            # Broad on purpose: any failure of one poll is reported to the form as an authorization failure.
             _LOGGER.warning(
                 "Config Flow: device-code poll failed unexpectedly "
                 ", user will see 'authorization_failed'",
@@ -298,7 +344,6 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return "error"
 
     async def _fetch_homes(self) -> None:
-        """Fetch available homes from Tado API with retry (429/5xx/timeout); raises TadoRateLimitError on 429 exhaustion."""
         session = async_get_clientsession(self.hass)
 
         for attempt in range(1, MAX_RETRY_ATTEMPTS + 1):
@@ -312,7 +357,6 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         self._homes = data.get("homes", [])
                         return
 
-                    # Transient: 429 or 5xx → retry
                     if resp.status == HTTPStatus.TOO_MANY_REQUESTS or 500 <= resp.status < 600:
                         if attempt < MAX_RETRY_ATTEMPTS:
                             delay = retry_delay(attempt, RETRY_BASE_DELAY)
@@ -327,18 +371,16 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             await asyncio.sleep(delay)
                             continue
 
-                        # Exhausted: distinguish 429 from other transient errors
                         if resp.status == HTTPStatus.TOO_MANY_REQUESTS:
                             raise TadoRateLimitError(
                                 f"Tado API rate limited after {MAX_RETRY_ATTEMPTS} attempts"
                             )
                         raise Exception(f"Failed to fetch homes: {resp.status}")
 
-                    # Non-transient (401, 400, etc.): fail fast, no retry
                     raise Exception(f"Failed to fetch homes: {resp.status}")
 
             except TadoRateLimitError:
-                raise  # propagate rate limit error to caller
+                raise
             except (TimeoutError, aiohttp.ClientConnectionError) as err:
                 if attempt < MAX_RETRY_ATTEMPTS:
                     delay = retry_delay(attempt, RETRY_BASE_DELAY)
@@ -352,10 +394,10 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     )
                     await asyncio.sleep(delay)
                     continue
-                raise  # exhausted: propagate network error
+                raise
 
     async def async_step_select_home(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Handle home selection (if multiple homes)."""
+        """Handle home selection."""
         if not self._homes:
             return self.async_abort(reason="no_homes")
 
@@ -383,12 +425,10 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def _create_entry(self, home_id: str, home_name: str) -> ConfigFlowResult:
-        """Create the config entry and save credentials."""
         await self.async_set_unique_id(f"tado_ce_{home_id}")
         self._abort_if_unique_id_configured()
 
-        # home_name is user-set in the Tado app, safe to log;
-        # home_id goes through `mask_home_id`.
+        # home_name is user-set in the Tado app so it is logged as it is, home_id goes through mask_home_id.
         _LOGGER.info(
             "Config Flow: saved credentials for home %s (id %s)",
             home_name, mask_home_id(home_id),
@@ -401,8 +441,6 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "refresh_token": self._refresh_token,
             },
         )
-
-    # ========== Reauth Flow (HA-triggered when ConfigEntryAuthFailed) ==========
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
         """Handle HA-triggered reauthentication (ConfigEntryAuthFailed)."""
@@ -417,6 +455,7 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self._request_device_code()
                 return await self.async_step_reauth_authorize()
             except Exception:
+                # Broad on purpose: any failure of the sign-in request shows an error on the form and the user can retry.
                 _LOGGER.warning(
                     "Config Flow: reauth device-code request "
                     "failed, user will see 'cannot_connect' and "
@@ -432,42 +471,10 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth_authorize(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Show authorization URL for reauth flow."""
-        errors = {}
-
-        if user_input is not None:
-            self._check_count += 1
-            _LOGGER.debug(
-                "Config Flow: checking reauth authorisation status "
-                "(attempt %s)",
-                self._check_count,
-            )
-
-            result = await self._check_authorization()
-
-            if result == "success":
-                _LOGGER.debug("Config Flow: reauth authorisation succeeded")
-                return await self._async_finish_reauth()
-            if result == "pending":
-                errors["base"] = "auth_pending"
-            elif result == "expired":
-                return self.async_abort(reason="timeout")
-            elif result == "rate_limited":
-                errors["base"] = "rate_limited"
-            else:
-                errors["base"] = "authorization_failed"
-
-        return self.async_show_form(
-            step_id="reauth_authorize",
-            data_schema=vol.Schema({}),
-            description_placeholders={
-                "url": self._verify_url,  # type: ignore[dict-item]
-            },
-            errors=errors,
-        )
+        """Wait on a progress screen until Tado confirms the sign-in again."""
+        return await self._async_wait_step("reauth_authorize")
 
     async def _async_finish_reauth(self) -> ConfigFlowResult:
-        """Save the new token and finish reauth, or abort when the new login does not include the entry's home."""
         reauth_entry = self._get_reauth_entry()
         home_id = reauth_entry.data.get("home_id")
 
@@ -494,8 +501,6 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.hass.config_entries.async_reload(reauth_entry.entry_id)
         return self.async_abort(reason="reauth_successful")
 
-    # ========== Reconfigure Flow (User-initiated re-authenticate) ==========
-
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Handle reconfiguration - allows re-authentication."""
         errors = {}
@@ -505,6 +510,7 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 await self._request_device_code()
                 return await self.async_step_reconfigure_authorize()
             except Exception:
+                # Broad on purpose: any failure of the sign-in request shows an error on the form and the user can retry.
                 _LOGGER.warning(
                     "Config Flow: reconfigure device-code request "
                     "failed, user will see 'cannot_connect' and "
@@ -520,39 +526,8 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reconfigure_authorize(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Show authorization URL for reconfigure flow."""
-        errors = {}
-
-        if user_input is not None:
-            self._check_count += 1
-            _LOGGER.debug(
-                "Config Flow: checking reconfigure authorisation "
-                "status (attempt %s)",
-                self._check_count,
-            )
-
-            result = await self._check_authorization()
-
-            if result == "success":
-                _LOGGER.debug("Config Flow: reconfigure authorisation succeeded")
-                return await self.async_step_reconfigure_confirm()
-            if result == "pending":
-                errors["base"] = "auth_pending"
-            elif result == "expired":
-                return self.async_abort(reason="timeout")
-            elif result == "rate_limited":
-                errors["base"] = "rate_limited"
-            else:
-                errors["base"] = "authorization_failed"
-
-        return self.async_show_form(
-            step_id="reconfigure_authorize",
-            data_schema=vol.Schema({}),
-            description_placeholders={
-                "url": self._verify_url,  # type: ignore[dict-item]
-            },
-            errors=errors,
-        )
+        """Wait on a progress screen until Tado confirms the new sign-in for Reconfigure."""
+        return await self._async_wait_step("reconfigure_authorize")
 
     async def async_step_reconfigure_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Save new credentials and finish reconfigure."""
@@ -562,7 +537,6 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if self._homes:
             home_exists = any(str(h["id"]) == str(home_id) for h in self._homes)
             if not home_exists:
-                # Home no longer exists, let user select a new one
                 return await self.async_step_reconfigure_select_home()
 
         _LOGGER.info(
@@ -615,7 +589,25 @@ class TadoCEConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             new_data = {**reconfigure_entry.data, "home_id": home_id, "refresh_token": self._refresh_token}
             self.hass.config_entries.async_update_entry(reconfigure_entry, data=new_data, unique_id=unique_id)
 
-            await self.hass.config_entries.async_reload(reconfigure_entry.entry_id)
+            reloaded = await self.hass.config_entries.async_reload(reconfigure_entry.entry_id)
+            if (
+                old_home_id
+                and str(old_home_id) != home_id
+                and not reloaded
+                and reconfigure_entry.state in _MAY_STILL_RUN
+            ):
+                # An entry that may still run saves the old home's files again, so deleting them now would only be undone.
+                _LOGGER.warning("Config Flow: the reload did not complete, the old home's stored data is kept")
+            elif old_home_id and str(old_home_id) != home_id:
+                others = [other for other in self.hass.config_entries.async_entries(DOMAIN) if other.entry_id != reconfigure_entry.entry_id]
+                if not any(str(other.data.get("home_id") or "default") == str(old_home_id) for other in others):
+                    from . import async_remove_home_files
+
+                    try:
+                        await async_remove_home_files(self.hass, str(old_home_id), others_exist=bool(others))
+                    except OSError as err:
+                        # The new home is already saved and reloaded, so a leftover file is only disk.
+                        _LOGGER.warning("Config Flow: could not delete all stored data of the old home (%s)", type(err).__name__)
             return self.async_abort(reason="reconfigure_successful")
 
         home_options = {str(home["id"]): home.get("name", f"Home {home['id']}") for home in self._homes}

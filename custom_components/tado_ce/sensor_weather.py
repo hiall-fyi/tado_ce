@@ -66,11 +66,10 @@ class TadoOutsideTemperatureSensor(
                 self._timestamp = temp_data.get("timestamp")
                 self._data_present = self._attr_native_value is not None
             else:
-                # No weather block on this poll: unavailable, and drop the last
-                # value so a stale reading does not linger.
                 self._attr_native_value = None
                 self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Weather Sensor: outside temperature update failed, "
                 "marking unavailable until the next poll",
@@ -120,11 +119,10 @@ class TadoSolarIntensitySensor(
                 self._timestamp = solar_data.get("timestamp")
                 self._data_present = self._attr_native_value is not None
             else:
-                # No weather block on this poll: unavailable, and drop the last
-                # value so a stale reading does not linger.
                 self._attr_native_value = None
                 self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Weather Sensor: solar intensity update failed, "
                 "marking unavailable until the next poll",
@@ -197,12 +195,11 @@ class TadoWeatherStateSensor(
                 self._attr_native_value = WEATHER_STATE_MAP.get(self._raw_state, self._raw_state)  # type: ignore[arg-type]
                 self._data_present = self._attr_native_value is not None
             else:
-                # No weather block on this poll: unavailable, and drop the last
-                # value so a stale reading does not linger.
                 self._attr_native_value = None
                 self._raw_state = None
                 self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Weather Sensor: weather state update failed, marking "
                 "unavailable until the next poll",

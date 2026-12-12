@@ -15,6 +15,13 @@
           "off": "mdi:window-closed-variant"
         }
       },
+      "early_start_active": {
+        "default": "mdi:radiator-off",
+        "state": {
+          "on": "mdi:heat-wave",
+          "off": "mdi:radiator-off"
+        }
+      },
       "preheat_now": {
         "default": "mdi:radiator-off",
         "state": {
@@ -45,6 +52,9 @@
         "default": "mdi:refresh"
       },
       "refresh_schedule": {
+        "default": "mdi:calendar-refresh"
+      },
+      "resume_schedule": {
         "default": "mdi:calendar-refresh"
       },
       "boost": {
@@ -317,6 +327,14 @@
           "off": "mdi:shield-off"
         }
       }
+    }
+  },
+  "services": {
+    "get_climate_schedule": {
+      "service": "mdi:calendar-search"
+    },
+    "set_climate_schedule_blocks": {
+      "service": "mdi:calendar-edit"
     }
   }
 }

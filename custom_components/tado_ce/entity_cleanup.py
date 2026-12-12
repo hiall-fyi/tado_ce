@@ -29,11 +29,6 @@ from .helpers import mask_unique_id
 _LOGGER = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# FeatureGroupContext: cleanup context driven by EntityMeta.feature_group
-# ---------------------------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class FeatureGroupContext:
     """Represent cleanup context for a feature group."""
@@ -42,16 +37,13 @@ class FeatureGroupContext:
     feature_group: str
     label: str
     legacy_suffixes: tuple[str, ...]
-    # The options-flow toggle that gates this group's entities, or None when
-    # the group is always-on (no disable transition).
+    # The options-flow toggle whose disabling queues this group's cleanup, or None when detect_cleanup_flags queues it by other logic.
     toggle_option: str | None = None
     platform_filter: str | None = None
     remove_device: str | None = None
     exclude_suffixes: tuple[str, ...] = ()
     zone_only_suffixes: tuple[str, ...] = ()
 
-
-# Each entry maps a cleanup flag to its feature group and matching rules.
 
 FEATURE_GROUP_CONTEXTS: tuple[FeatureGroupContext, ...] = (
     FeatureGroupContext(
@@ -60,19 +52,17 @@ FEATURE_GROUP_CONTEXTS: tuple[FeatureGroupContext, ...] = (
         feature_group="zone_config",
         label="Zone Configuration",
         legacy_suffixes=(
-            # v3.x suffixes (per-zone config entities, not in ENTITY_REGISTRY)
             "_heat_emitter", "_ufh_buffer", "_adaptive_preheat", "_smart_comfort",
             "_window_type", "_window_predicted_sensitivity",
             "_min_temp", "_max_temp", "_temp_offset", "_surface_offset",
             "_external_temp_sensor", "_external_humidity_sensor",
-            # v2.x suffixes (pre-migration unique_ids)
             "_heating_type", "_smart_comfort_mode", "_surface_temp_offset",
         ),
         zone_only_suffixes=(
             # These also exist at hub-level, only remove the zone-level variants.
             "_overlay_mode",
-            "_overlay_timer",   # v3.x
-            "_timer_duration",  # v2.x
+            "_overlay_timer",
+            "_timer_duration",
         ),
     ),
     FeatureGroupContext(
@@ -101,9 +91,8 @@ FEATURE_GROUP_CONTEXTS: tuple[FeatureGroupContext, ...] = (
         label="Schedule Calendar",
         legacy_suffixes=(),
         exclude_suffixes=(
-            # v3.x smart comfort suffixes: protect when smart_comfort still enabled
+            # Smart Comfort suffixes that this group's cleanup must never remove.
             "_next_schedule", "_next_sched_temp", "_schedule_deviation",
-            # v2.x smart comfort suffixes
             "_next_schedule_time", "_next_schedule_temp",
         ),
         remove_device="heating_schedule",
@@ -154,17 +143,12 @@ FEATURE_GROUP_CONTEXTS: tuple[FeatureGroupContext, ...] = (
     ),
     FeatureGroupContext(
         cleanup_flag="_cleanup_boiler_flow",
-        # No toggle_option: fired when the boiler flow entity binding is cleared, see below.
+        # No toggle_option: queued when the boiler flow entity binding is cleared, see detect_cleanup_flags.
         feature_group="boiler_flow",
         label="Boiler Flow Temperature",
         legacy_suffixes=(),
     ),
 )
-
-
-# ---------------------------------------------------------------------------
-# Pure functions for registry-driven cleanup
-# ---------------------------------------------------------------------------
 
 
 def collect_suffixes_for_group(feature_group: str) -> frozenset[str]:
@@ -184,7 +168,6 @@ def build_expected_suffixes(
     return registry_suffixes | frozenset(legacy_suffixes)
 
 
-# Pre-compiled placeholder patterns for suffix_to_pattern
 _PLACEHOLDER_SUBS: tuple[tuple[str, str], ...] = (
     (r"\{zone_id\}", r"\d+"),
     (r"\{duration\}", r"\d+"),
@@ -228,20 +211,12 @@ def match_zone_only_suffix(unique_id: str, zone_only_patterns: frozenset[re.Patt
     return any(p.search(unique_id) for p in zone_only_patterns)
 
 
-# ---------------------------------------------------------------------------
-# Feature toggle → cleanup flag mapping, derived from FEATURE_GROUP_CONTEXTS'
-# toggle_option (single source, so a toggle can't be created but not cleaned up).
-# ---------------------------------------------------------------------------
-
+# Derived from the toggle_option of FEATURE_GROUP_CONTEXTS, so a toggle cannot exist without a cleanup flag.
 FEATURE_CLEANUP_MAP: list[tuple[str, str, bool]] = [
     (ctx.toggle_option, ctx.cleanup_flag, False)
     for ctx in FEATURE_GROUP_CONTEXTS
     if ctx.toggle_option is not None
 ]
-
-# ---------------------------------------------------------------------------
-# Internal cleanup application
-# ---------------------------------------------------------------------------
 
 
 def cleanup_orphan_device(
@@ -271,7 +246,6 @@ def cleanup_orphan_device(
 def _remove_empty_devices(
     hass: HomeAssistant, entry: ConfigEntry, keep_hub: str | None, *, only_identifier: str | None = None,
 ) -> int:
-    """Remove this entry's devices that have no entity left, keeping the hub device named by `keep_hub`; `only_identifier` names the one device to consider."""
     device_registry = dr.async_get(hass)
     entity_registry = er.async_get(hass)
 
@@ -308,7 +282,6 @@ def cleanup_orphan_devices(
     coordinator: TadoDataUpdateCoordinator,
 ) -> int:
     """Sweep every device with zero remaining entities (hub device always protected)."""
-    # Hub device identifier: never remove
     return _remove_empty_devices(hass, entry, _hub_identifier(str(coordinator.home_id)))
 
 
@@ -367,11 +340,6 @@ def remove_zone_registry_rows(
     return len(removed_entity_ids), devices
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
-
 def detect_cleanup_flags(
     prev_options: dict[str, Any],
     new_options: dict[str, Any],
@@ -389,9 +357,7 @@ def detect_cleanup_flags(
                 option_key,
             )
 
-    # Bridge credentials only count as "enabled" when both serial
-    # AND auth_key are present, losing either means we should
-    # tear down the bridge entities together.
+    # Bridge credentials count as enabled only with both serial and auth_key, so losing either queues the bridge cleanup.
     had_bridge = bool(prev_options.get("bridge_serial")) and bool(prev_options.get("bridge_auth_key"))
     has_bridge = bool(new_options.get("bridge_serial")) and bool(new_options.get("bridge_auth_key"))
     if had_bridge and not has_bridge:
@@ -401,9 +367,7 @@ def detect_cleanup_flags(
             "entity removal scheduled for next reload",
         )
 
-    # Bridge toggle disabled (independent of credential presence, checked above).
-    # Not in FEATURE_CLEANUP_MAP: that loop's default is always False, which is
-    # wrong for bridge_enabled (its real default is credential presence).
+    # Not in FEATURE_CLEANUP_MAP: that loop's default is always False, but bridge_enabled defaults to credential presence.
     was_bridge_enabled = prev_options.get("bridge_enabled", had_bridge)
     now_bridge_enabled = new_options.get("bridge_enabled", has_bridge)
     if was_bridge_enabled and not now_bridge_enabled:
@@ -413,8 +377,7 @@ def detect_cleanup_flags(
             "scheduled for next reload",
         )
 
-    # Boiler flow binding cleared. Removal is safe even when a zone still reports
-    # flow temperature: setup re-creates the sensor and HA restores its entity_id.
+    # Removal is safe while a zone still reports flow temperature, because setup re-creates the sensor from that data.
     if prev_options.get("boiler_flow_temp_entity") and not new_options.get("boiler_flow_temp_entity"):
         flags["_cleanup_boiler_flow"] = True
         _LOGGER.info(
@@ -466,7 +429,6 @@ def _apply_cleanup_context(
     entry: ConfigEntry,
     ctx: FeatureGroupContext,
 ) -> int:
-    """Run one cleanup pass for a single feature group, returning the entity count removed."""
     removed = 0
 
     registry_suffixes = collect_suffixes_for_group(ctx.feature_group)
@@ -495,9 +457,7 @@ def _apply_cleanup_context(
             entity_registry.async_remove(entity_id)
             removed += 1
 
-    # Zone-only pass: suffixes that also exist on the hub
-    # (e.g. overlay_mode), so we only strip the zone-level
-    # variants and leave the hub entity alone.
+    # Zone-only pass for suffixes that also exist on the hub, so the hub entity stays.
     if ctx.zone_only_suffixes:
         zone_only_patterns = frozenset(
             suffix_to_pattern(s) for s in ctx.zone_only_suffixes
@@ -548,8 +508,7 @@ def cleanup_disabled_feature_entities(
         )
 
     if total_removed > 0:
-        # domain_data is only non-empty (making total_removed > 0 reachable) when
-        # `coordinator` was truthy above, so this is proven non-None here.
+        # domain_data is only non-empty, so total_removed can only exceed 0, when coordinator was truthy above.
         assert coordinator is not None
         orphan_count = cleanup_orphan_devices(hass, entry, coordinator)
         if orphan_count:

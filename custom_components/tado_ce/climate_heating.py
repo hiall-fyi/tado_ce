@@ -1,11 +1,4 @@
-"""Tado CE heating climate entity: TRV / thermostat control with overlay management.
-
-Carries the optimistic-update + rollback pattern from
-`climate_helpers.api_call_with_rollback`, and consults the state
-reconciler to merge cloud + HomeKit targets so the bridge can't
-push stale values over fresh user actions during the
-write-protection window.
-"""
+"""Tado CE heating climate entity for radiator valves and thermostats, with overlay writes over HomeKit or the cloud."""
 
 from __future__ import annotations
 
@@ -39,7 +32,7 @@ from .climate_helpers import (
     update_offset_clamp,
     update_preset_mode,
 )
-from .const import FORCEABLE_FETCH_HOME_STATE, OPEN_WINDOW_DEFAULT_TEMP
+from .const import DOMAIN, FORCEABLE_FETCH_HOME_STATE, OPEN_WINDOW_DEFAULT_TEMP
 from .error_dispatch import dispatch_to_service_call
 from .exceptions import TadoAuthError, TadoBlockedError, TadoRateLimitError
 from .format_helpers import (
@@ -88,7 +81,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class TadoClimate(TadoClimateBase):
-    """Tado CE Heating Climate Entity."""
+    """Climate entity for one Tado heating zone."""
 
     _LOG_LABEL = "Climate Heating"
     _ZONE_TYPE = "HEATING"
@@ -109,8 +102,6 @@ class TadoClimate(TadoClimateBase):
         self._attr_preset_modes = [PRESET_HOME, PRESET_AWAY]
         self._attr_target_temperature_step = 0.5
 
-        # Per-zone min/max temp (set in _update_temp_limits() from zone_config_manager,
-        # called on add-to-hass and on every zone-config change)
         self._attr_min_temp = 5
         self._attr_max_temp = 25
 
@@ -120,10 +111,9 @@ class TadoClimate(TadoClimateBase):
         self._attr_hvac_action = None
         self._attr_current_humidity = None
 
-        # Extra attributes
         self._prev_off_state: tuple[Any, Any, str] | None = None
         self._heating_power = None
-        self._offset_celsius = None  # Temperature offset (optional, enabled in config)
+        self._offset_celsius = None
         self._attr_preset_mode = PRESET_HOME
         # Preset taps whose PUT is running, and the preset Tado held when the first of them started or the last one accepted.
         self._presets_in_flight = 0
@@ -136,17 +126,9 @@ class TadoClimate(TadoClimateBase):
         self, target_temp: float | None = None, hvac_mode: HVACMode | None = None,
         *, homekit_target_newer: bool = False, ignore_expected: bool = False,
     ) -> HVACAction:
-        """Calculate hvac_action for heating zone.
-
-        Priority: OFF mode > optimistic target_temp > expected action > bridge band (a HomeKit target newer than the poll) >
-        heating_power > temperature-aware HEAT fallback > IDLE. The
-        target_temp branch must run before _expected_hvac_action so a
-        new optimistic update overrides a stale expected action.
-        ignore_expected skips the expected rung to derive the action from Tado's data.
-        """
+        """Resolve the hvac action in the order OFF, optimistic target, expected action, bridge band, heating power, HEAT fallback, IDLE."""
         mode = hvac_mode if hvac_mode is not None else self._attr_hvac_mode
 
-        # OFF mode always returns OFF
         if mode == HVACMode.OFF:
             return HVACAction.OFF
 
@@ -158,8 +140,6 @@ class TadoClimate(TadoClimateBase):
                 return HVACAction.HEATING if heated else HVACAction.IDLE
             return HVACAction.HEATING if target_temp > current + 0.5 or (heated and target_temp > current) else HVACAction.IDLE
 
-        # If we have optimistic state with expected action, use it
-        # This ensures optimistic updates work even when current temp >= target
         if self._expected_hvac_action is not None and not ignore_expected:
             return self._expected_hvac_action
 
@@ -172,29 +152,23 @@ class TadoClimate(TadoClimateBase):
                 return HVACAction.HEATING
             return HVACAction.IDLE
 
-        # API confirms heating (highest priority when available)
         if self._heating_power and self._heating_power > 0:
             return HVACAction.HEATING
 
-        # Temperature-aware fallback for HEAT mode
-        # This handles the case where API hasn't updated heating_power yet
         if mode == HVACMode.HEAT:
             target = self._attr_native_target_temperature
             current = self._attr_native_current_temperature
             if target is not None and current is not None:
-                # 0.5°C buffer for hysteresis to prevent flip-flopping
                 if target > current + 0.5:
                     return HVACAction.HEATING
 
         return HVACAction.IDLE
 
     def _shown_power(self, view_power: str | None) -> str | None:
-        """Return the power the card shows; a displayed OFF holds an own OFF write pending against a stored setpoint."""
         return "OFF" if self._attr_hvac_mode == HVACMode.OFF else view_power
 
     @callback
     def _handle_homekit_update(self, zone_id: str) -> None:
-        """Handle HomeKit data update for this zone."""
         if zone_id != self._zone_id:
             return
         fresh = self.coordinator.is_entity_fresh(self.entity_id)
@@ -239,7 +213,6 @@ class TadoClimate(TadoClimateBase):
             homekit_target_newer = target_src == "homekit"
 
         # The handler only ever moves the mode to OFF: HomeKit cannot express AUTO (schedule-following), so ON and AUTO come from the cloud poll.
-
         self._attr_hvac_action = self._calculate_hvac_action(
             hvac_mode=self._attr_hvac_mode, homekit_target_newer=homekit_target_newer,
         )
@@ -248,18 +221,13 @@ class TadoClimate(TadoClimateBase):
             self._observe_accepted()
         self.async_write_ha_state()
 
-        # Record temperature for heating cycle analysis with fresh target
-        if self._attr_native_target_temperature is not None and not power_off:
+        if power_off and self._attr_hvac_mode == HVACMode.OFF:
+            self._schedule_heating_cycle_off()
+        elif not power_off and self._attr_native_target_temperature is not None:
             self._schedule_heating_cycle_update(self._attr_native_target_temperature)
 
     @callback
     def _update_temp_limits(self) -> None:
-        """Update min/max temp from zone config.
-
-        Only applies user-explicit overrides (has_zone_override check);
-        otherwise defaults to 5°C / 25°C, consistent with the AC code
-        path.
-        """
         zone_config_manager = self.coordinator.zone_config_manager
         if zone_config_manager:
             if zone_config_manager.has_zone_override(self._zone_id, "min_temp"):
@@ -292,23 +260,18 @@ class TadoClimate(TadoClimateBase):
                 self.coordinator, self._zone_id, self._attr_native_target_temperature,
             ),
         }
-        # Only include offset_celsius if enabled and available
         if self._offset_celsius is not None:
             attrs["offset_celsius"] = self._offset_celsius
-            # Offset Sync clamp signal: user-visible when the physical
-            # gap needed a correction outside Tado's ±10°C device limit.
             clamp_direction = update_offset_clamp(self.coordinator, self._zone_id)
             if clamp_direction is not None:
                 attrs["offset_clamped"] = clamp_direction != "none"
                 attrs["offset_clamp_direction"] = clamp_direction
-        # Present only while a change sent over HomeKit during a cloud outage is held; a test double's ledger answers with a non-intent, which counts as none.
-        ledger = self._write_ledger()
-        owed = ledger.owed(self._zone_id) if ledger is not None else None
+        # Present only while a change sent over HomeKit during a cloud outage is held.
+        owed = self._write_ledger().owed(self._zone_id)
         if isinstance(owed, WriteIntent) and owed.state is IntentState.HELD_LOCAL:
             attrs["write_held_locally"] = True
             if owed.created_at is not None:
                 attrs["write_held_since"] = owed.created_at.isoformat()
-        # Schedule Preview: show current schedule target temperature
         scheduled_temp = get_current_schedule_target(
             self._zone_id,
             data_loader=self.coordinator.data_loader,
@@ -319,7 +282,6 @@ class TadoClimate(TadoClimateBase):
         if active_timetable is not None:
             attrs["active_timetable"] = active_timetable
 
-        # Smart Valve Control attributes
         controller = self.coordinator.valve_controllers.get(self._zone_id)
         if controller is not None:
             attrs.update(controller.get_attributes())
@@ -333,13 +295,11 @@ class TadoClimate(TadoClimateBase):
         return attrs
 
     def _update_sensor_data(self, zone_data: dict[str, Any]) -> tuple[float | None, str, float | None, str]:
-        """Merge the sensors through the base, then clear heating-cycle state on a missing temperature."""
         merged_temp, temp_source, merged_hum, hum_source = super()._update_sensor_data(zone_data)
         hcc = self.coordinator.heating_cycle_coordinator
         if merged_temp is None and hcc is not None:
             hcc.clear_zone_state(self._zone_id)
 
-        # Log source changes for diagnostic tracing
         if temp_source != getattr(self, "_prev_temp_source", None) or hum_source != getattr(self, "_prev_hum_source", None):
             sensor_data = zone_data.get("sensorDataPoints") or {}
             _LOGGER.debug(
@@ -354,8 +314,7 @@ class TadoClimate(TadoClimateBase):
         return merged_temp, temp_source, merged_hum, hum_source
 
     def _determine_api_hvac_mode(self, view: ZoneView, zone_data: dict[str, Any]) -> HVACMode:
-        """Determine HVAC mode from API power state and overlay type."""
-        self._overlay_type = zone_data.get("overlayType")
+        overlay_type = zone_data.get("overlayType")
 
         if view.power == "ON":
             self._prev_off_state = None
@@ -366,29 +325,26 @@ class TadoClimate(TadoClimateBase):
 
         self._target_source = "cloud"
         self._off_branch_target()
-        if self._overlay_type == "MANUAL":
+        if overlay_type == "MANUAL":
             self._prev_off_state = None
             return HVACMode.OFF
-        off_state = (view.power, self._overlay_type, repr(zone_data.get("setting")))
+        off_state = (view.power, overlay_type, repr(zone_data.get("setting")))
         if off_state != self._prev_off_state:
             self._prev_off_state = off_state
             _LOGGER.debug(
                 "Climate Heating: %s is off without a manual overlay, power=%s overlayType=%s setting=%s",
-                self._zone_name, view.power, self._overlay_type, zone_data.get("setting"),
+                self._zone_name, view.power, overlay_type, zone_data.get("setting"),
             )
         return HVACMode.OFF
 
     @staticmethod
     def _cloud_on_mode(zone_data: dict[str, Any]) -> HVACMode:
-        """Return the mode the cloud overlay type gives an ON zone."""
         return HVACMode.HEAT if zone_data.get("overlayType") == "MANUAL" else HVACMode.AUTO
 
     def _off_branch_target(self) -> None:
-        """Show the frost target for every OFF zone, so a schedule change does not move an OFF card."""
         self._attr_native_target_temperature = OPEN_WINDOW_DEFAULT_TEMP
 
     def _schedule_heating_cycle_update(self, temp: float | None) -> None:
-        """Schedule async heating cycle coordinator update if applicable."""
         if temp is None or self._attr_native_current_temperature is None:
             return
         heating_cycle_coordinator = self.coordinator.heating_cycle_coordinator
@@ -400,12 +356,18 @@ class TadoClimate(TadoClimateBase):
             self._async_feed_heating_cycle(temp, self._attr_native_current_temperature),
         )
 
+    def _schedule_heating_cycle_off(self) -> None:
+        heating_cycle_coordinator = self.coordinator.heating_cycle_coordinator
+        if not heating_cycle_coordinator:
+            return
+
+        # The cloud adopt branch and the HomeKit handler both deliver this, so it must stay idempotent.
+        self.hass.async_create_task(heating_cycle_coordinator.on_zone_off(self._zone_id))
+
     async def _async_feed_heating_cycle(self, target: float, current: float | None) -> None:
-        """Feed the heating-cycle coordinator with this tick's heating evidence, skipping when there is no room temperature."""
         heating_cycle_coordinator = self.coordinator.heating_cycle_coordinator
         if heating_cycle_coordinator is None or current is None:
             return
-        # Heating evidence of this tick: a cycle that ends with none is dropped.
         heating = bool(self._heating_power and self._heating_power > 0) or self._attr_hvac_action == HVACAction.HEATING
         try:
             await heating_cycle_coordinator.on_zone_update(self._zone_id, target, current, heating=heating)
@@ -423,16 +385,10 @@ class TadoClimate(TadoClimateBase):
         power: str | None,
         api_target_temperature: float | None = None,
         *,
-        overlay_present: bool,
+        overlay_type: str | None,
     ) -> None:
-        """Apply optimistic or API state based on sequence comparison.
-
-        api_target_temperature is added to api_values when non-None so
-        optimistic resolution preserves the user's target until the API
-        propagates it (usually one poll cycle). hvac_action is derived, so Tado never confirms it.
-        """
         api_values: dict[str, Any] = (
-            {"overlay_present": overlay_present}
+            {"overlay_present": overlay_type is not None}
             if self._expected_overlay_present is not None
             else {"hvac_mode": api_hvac_mode}
         )
@@ -448,7 +404,6 @@ class TadoClimate(TadoClimateBase):
         if result == OptimisticUpdateResult.PRESERVE_OPTIMISTIC:
             self._attr_hvac_mode = self._expected_hvac_mode
             self._attr_hvac_action = self._expected_hvac_action
-            # Also preserve target_temperature when its expected value is set
             if self._expected_target_temperature is not None:
                 self._attr_native_target_temperature = self._expected_target_temperature
             _LOGGER.debug(
@@ -463,15 +418,17 @@ class TadoClimate(TadoClimateBase):
             # Cloud state first, so a resend started below keeps its optimistic state
             self._attr_hvac_mode = api_hvac_mode
             self._attr_hvac_action = api_hvac_action
+            self._overlay_type = overlay_type
             if power != "ON" and api_hvac_mode == HVACMode.OFF:
                 self._attr_hvac_action = HVACAction.OFF
+            # In the cloud path the detector is told OFF only here, where the card adopts the cloud state.
+            if power != "ON":
+                self._schedule_heating_cycle_off()
             # Before a resend starts below: its failure goes back to what Tado reports.
             self._observe_accepted()
 
             if result == OptimisticUpdateResult.EXPIRED:
-                # Record failure if this was a HomeKit write, and retry it
-                # via cloud PUT: the local write may well have succeeded, the
-                # bridge→cloud sync just hasn't caught up within the window.
+                # The local write may well have succeeded, the bridge to cloud sync just has not caught up within the window.
                 if self._last_write_source == "homekit":
                     started = self.coordinator.last_zone_fetch_ts()
                     put_at = put_time(self)
@@ -508,14 +465,12 @@ class TadoClimate(TadoClimateBase):
                         self._spawn_retry_task(self._retry_expired_write_via_cloud(pending_write, entry=entry))
 
             elif result == OptimisticUpdateResult.ACCEPT_API and self._last_write_source == "homekit":
-                # API confirmed the HomeKit write
                 write_tracker = self.coordinator.write_health_for(self._zone_id)
                 if write_tracker is not None:
                     write_tracker.record_success()
                 self._last_write_source = ""
 
     def _record_smart_comfort(self) -> None:
-        """Record temperature for Smart Comfort analytics."""
         _scm = self.coordinator.smart_comfort_manager
         if not (_scm and _scm.is_enabled and self._attr_native_current_temperature is not None):
             return
@@ -554,11 +509,9 @@ class TadoClimate(TadoClimateBase):
 
             self._update_sensor_data(zone_data)
 
-            # Heating power
             activity_data = zone_data.get("activityDataPoints") or {}
             self._heating_power = (activity_data.get("heatingPower") or {}).get("percentage", 0)
 
-            # Determine API state
             setting = zone_data.get("setting") or {}
             view = zone_view(
                 self.coordinator, self._zone_id, zone_data=zone_data,
@@ -567,22 +520,18 @@ class TadoClimate(TadoClimateBase):
             power, self._power_source = view.power, view.power_source
             api_hvac_mode = self._determine_api_hvac_mode(view, zone_data)
 
-            # API-reported target temperature. None when zone is OFF /
-            # frost-protection (no celsius key). The resolver then skips
-            # target_temperature matching, unchanged behavior.
+            # None when the zone is OFF, which has no celsius key, so the resolver skips target matching.
             api_target_temp = (setting.get("temperature") or {}).get("celsius")
 
-            # Calculate hvac_action
             api_hvac_action = self._calculate_hvac_action(
                 hvac_mode=api_hvac_mode, ignore_expected=True,
                 homekit_target_newer=self._target_source == "homekit",
             )
 
-            # Apply state
             self._apply_optimistic_or_api_state(
                 api_hvac_mode, api_hvac_action, power,
                 api_target_temperature=api_target_temp,
-                overlay_present=zone_data.get("overlayType") is not None,
+                overlay_type=zone_data.get("overlayType"),
             )
             self._data_present = True
 
@@ -591,6 +540,7 @@ class TadoClimate(TadoClimateBase):
             self._update_offset()
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not take the other entities down, the next poll retries.
             _LOGGER.warning(
                 "Climate Heating: %s update failed (%s), entity marked "
                 "unavailable, will retry on next poll",
@@ -600,22 +550,20 @@ class TadoClimate(TadoClimateBase):
 
     @callback
     def _update_offset(self) -> None:
-        """Update temperature offset from cached offsets file."""
         self._offset_celsius = update_offset(self.coordinator, self._zone_id)  # type: ignore[assignment]
 
     @callback
     def _update_preset_mode(self) -> None:
-        """Update preset mode based on home state."""
         result = update_preset_mode(self.coordinator)
         if result is not None:
-            self._attr_preset_mode = result
+            if not self._presets_in_flight:
+                self._attr_preset_mode = result
             # What Tado reports is what a failing tap in flight goes back to.
             if self._presets_in_flight:
                 self._preset_baseline = result
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Set preset mode (Home/Away)."""
-        # Action Guard: skip if preset already matches current state
+        """Set the Home or Away preset through the presence lock."""
         if ActionGuard.should_skip_preset_mode(preset_mode, self._attr_preset_mode):
             _LOGGER.debug(
                 "Climate Heating: %s preset already %s, skipping API call",
@@ -673,17 +621,22 @@ class TadoClimate(TadoClimateBase):
                 "Climate Heating: %s preset mode set to %s",
                 self._zone_name, preset_mode,
             )
-            # Inject home_state locally so other climate entities pick
-            # up the preset change immediately, even when Home State
-            # Sync is disabled.
+            # Injected locally so other climate entities show the preset at once, even with Home State Sync off.
             await inject_presence_state(self.coordinator, state, locked=True)
             await async_trigger_immediate_refresh(self.hass, self.entity_id, "preset_mode_change")
         else:
-            _LOGGER.warning(
-                "Climate Heating: %s preset-mode change failed, reverted "
-                "to previous state",
-                self._zone_name,
-            )
+            if unknown_outcome:
+                _LOGGER.warning(
+                    "Climate Heating: %s preset-mode change got no answer from Tado, "
+                    "the outcome is unknown and the card goes back to its baseline when no newer tap is in flight",
+                    self._zone_name,
+                )
+            else:
+                _LOGGER.warning(
+                    "Climate Heating: %s preset-mode change failed, reverted "
+                    "to previous state",
+                    self._zone_name,
+                )
             # While a newer tap is in flight the card shows its value and only a card still showing this tap's goes back; the last tap out shows what Tado holds.
             if not self._presets_in_flight or self._attr_preset_mode == preset_mode:
                 self._attr_preset_mode = self._preset_baseline
@@ -693,6 +646,8 @@ class TadoClimate(TadoClimateBase):
                 await async_trigger_immediate_refresh(self.hass, self.entity_id, "write_unknown")
             if typed_error is not None:
                 dispatch_to_service_call(typed_error, self.coordinator.config_entry, self.hass)
+            elif unknown_outcome:
+                raise HomeAssistantError(translation_domain=DOMAIN, translation_key="cloud_write_unknown")
 
     async def _write_via_cloud(
         self,
@@ -708,14 +663,6 @@ class TadoClimate(TadoClimateBase):
         gate_pending: bool = False,
         held_refused: bool = False,
     ) -> None:
-        """Send a heating overlay write via the cloud API, with optimistic rollback.
-
-        Shared by the three cloud-fallback call sites (temperature write,
-        HEAT mode, OFF mode) and the EXPIRED-retry path
-        (`_retry_expired_write_via_cloud`), which calls this when a
-        HomeKit write's cloud-sync confirmation didn't land inside the
-        optimistic window.
-        """
         client = self.coordinator.api_client
         if power_on:
             setting: dict[str, Any] = {
@@ -740,7 +687,6 @@ class TadoClimate(TadoClimateBase):
         self._last_write_source = "cloud"
 
     def _cloud_gate(self, *, gate_pending: bool, held_refused: bool) -> Callable[[], Awaitable[None]] | None:
-        """The check a cloud write meets after its card was painted: a refused held put fails it, else the reserve gate the entry point skipped for a HomeKit route."""
         if held_refused:
             return self._refuse_held_write
         if gate_pending:
@@ -755,18 +701,16 @@ class TadoClimate(TadoClimateBase):
         return decide_route(self.hass, self.coordinator, self._zone_id, entry_id=self._entry_id, zone_was_off=zone_was_off, allow_held=True)
 
     def _timed_termination(self) -> bool:
-        """Whether the zone's overlay mode ends a change after a set time, which HomeKit cannot carry."""
         return get_zone_overlay_termination(self.hass, self._zone_id, entry_id=self._entry_id).get("type") == "TIMER"
 
     def _entry_route(self, zone_was_off: bool) -> Route:
-        """The route at an entry point; a held write whose overlay mode is a timer is refused before anything is painted, like a duration timer."""
         route = self._route_decision(zone_was_off).route
         if route is Route.HOMEKIT_HELD and self._timed_termination():
             raise cloud_write_failed(self)
         return route
 
     def _held_on_send(self, zone_was_off: bool, temperature: float, *, mode_only: bool = False) -> Callable[[], Awaitable[PutOutcome]]:
-        """The put for a held ON write: power and target together for an OFF zone (a lone target leaves the power at 0), else the one characteristic."""
+        """Return the put for a held ON write, sending power and target together for an OFF zone because a lone target leaves the power at 0."""
         provider = self.coordinator.homekit_provider
         if zone_was_off:
             return lambda: provider.set_power_and_target(self._zone_id, temperature)
@@ -785,7 +729,6 @@ class TadoClimate(TadoClimateBase):
         sequence: int | None,
         label: str,
     ) -> bool:
-        """Send one HomeKit put while the cloud is down and hold the change; False means the bridge did not take it and the caller fails the write."""
         # Backstop for a mode that changed after the entry check: nothing is sent for a write that would run for the whole outage.
         if termination.get("type") == "TIMER":
             return False
@@ -821,13 +764,11 @@ class TadoClimate(TadoClimateBase):
 
     @staticmethod
     def _resend_value(payload: dict[str, Any]) -> tuple[str, float | None]:
-        """The power and target a heating resend payload asks for."""
         return ("ON", payload["temperature"]) if payload["power_on"] else ("OFF", None)
 
     async def _retry_expired_write_via_cloud(
         self, payload: dict[str, Any], *, quota_rearmed: bool = False, entry: ResendEntry | None = None,
     ) -> None:
-        # Retry a HomeKit write via cloud PUT after optimistic window expired.
         async def send_resend() -> None:
             termination = get_zone_overlay_termination(self.hass, self._zone_id, entry_id=self._entry_id)
             power_on = payload["power_on"]
@@ -861,7 +802,6 @@ class TadoClimate(TadoClimateBase):
         )
 
     async def _execute_set_temp_ordered(self, *args: Any, **kwargs: Any) -> None:
-        """Send the target write as one ordered step: the HomeKit attempt and its cloud fallback hold the zone's slot together."""
         async with ordered_zone_write(self.coordinator, self._zone_id):
             await self._execute_set_temp_api(*args, **kwargs)
 
@@ -877,8 +817,6 @@ class TadoClimate(TadoClimateBase):
         sequence: int | None = None,
         gate_pending: bool = False,
     ) -> None:
-        """Execute set_zone_overlay API call with rollback on failure."""
-        # Local-first: a HomeKit route tries the bridge before the cloud API
         local_success = False
         held_refused = False
         route = self._route_decision(zone_was_off).route
@@ -908,11 +846,9 @@ class TadoClimate(TadoClimateBase):
             mark_homekit_put(self)
             self._accept_homekit_put(sequence)
             await self._async_feed_heating_cycle(temperature, self._attr_native_current_temperature)
-            # Schedule cloud verification to confirm write reached Tado server
             self._schedule_cloud_verification()
             return
 
-        # Cloud fallback
         try:
             await self._write_via_cloud(
                 power_on=True,
@@ -934,16 +870,14 @@ class TadoClimate(TadoClimateBase):
         await self._async_feed_heating_cycle(temperature, self._attr_native_current_temperature)
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
-        """Set new target temperature."""
+        """Set the target temperature, handing a mode-only call to async_set_hvac_mode."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         hvac_mode = kwargs.get(ATTR_HVAC_MODE)
 
-        # Handle hvac_mode without temperature (delegate to set_hvac_mode)
         if hvac_mode is not None and temperature is None:
             await self.async_set_hvac_mode(hvac_mode)
             return
 
-        # Handle OFF/AUTO mode specially (no temperature needed)
         if hvac_mode in (HVACMode.OFF, HVACMode.AUTO):
             await self.async_set_hvac_mode(hvac_mode)
             return
@@ -951,7 +885,6 @@ class TadoClimate(TadoClimateBase):
         if temperature is None:
             return
 
-        # Action Guard: skip if temp + mode already match current state
         if ActionGuard.should_skip_temperature(
             temperature, self._attr_native_target_temperature,
             HVACMode.HEAT, self._attr_hvac_mode,
@@ -994,7 +927,6 @@ class TadoClimate(TadoClimateBase):
         # Taken at the stamp: the HomeKit await below can let a newer write stamp first.
         stamped_sequence = self._optimistic_sequence
 
-        # Build API call parameters
         client = self.coordinator.api_client
         setting = {
             "type": "HEATING",
@@ -1003,11 +935,9 @@ class TadoClimate(TadoClimateBase):
         }
         termination = get_zone_overlay_termination(self.hass, self._zone_id, entry_id=self._entry_id)
 
-        # Smart Actions debounce
         debounce_window = self.coordinator.config_manager.get_smart_actions_debounce_seconds()
         if debounce_window > 0:
             async def _execute_api_call() -> None:
-                """Execute the debounced API call."""
                 await self._run_queued_write(
                     lambda: self._execute_set_temp_ordered(
                         client, setting, termination, temperature,
@@ -1029,7 +959,6 @@ class TadoClimate(TadoClimateBase):
     async def _try_homekit_hvac_mode_write(
         self, mode_value: int, mode_label: str, *, zone_was_off: bool = False,
     ) -> bool:
-        """Write the target-heating-state characteristic when the route is HomeKit; False means fall back to cloud."""
         if self._route_decision(zone_was_off).route is not Route.HOMEKIT:
             return False
 
@@ -1040,7 +969,6 @@ class TadoClimate(TadoClimateBase):
         )
 
     def _resolve_heat_target(self) -> float:
-        """Pick the HEAT target; an OFF zone shows the frost target, so HEAT resolves to the cached schedule, else 20."""
         if self._attr_hvac_mode == HVACMode.OFF:
             scheduled = get_current_schedule_target(
                 self._zone_id, data_loader=self.coordinator.data_loader,
@@ -1055,7 +983,6 @@ class TadoClimate(TadoClimateBase):
         return self._attr_native_target_temperature or 20.0
 
     def _heat_target_to_record(self, card_target: float, *, zone_was_off: bool) -> float:
-        """A HEAT on a running room keeps the room's newest own target: the card's while a write is pending, else the owed one, else the thermostat's reading on a held route."""
         if zone_was_off or (self._optimistic_sequence is not None and self._attr_hvac_mode != HVACMode.OFF):
             return card_target
         if (owed_target := owed_held_target(self.coordinator, self._zone_id, ambiguous_ok=True)) is not None:
@@ -1069,7 +996,6 @@ class TadoClimate(TadoClimateBase):
     async def _paint_hvac_mode_before_put(
         self, hvac_mode: HVACMode, hvac_action: HVACAction, target_temp: float, *, zone_was_off: bool,
     ) -> int | None:
-        """Arm and paint a HEAT or OFF card at the tap when the bridge looks usable now (re-checked inside the slot), like the temperature path; returns the hold, else None."""
         if self._route_decision(zone_was_off).route is Route.CLOUD:
             return None
         # Before anything is assigned: a failure has to go back to the card as it is now.
@@ -1091,7 +1017,6 @@ class TadoClimate(TadoClimateBase):
         self, hvac_mode: HVACMode, hvac_action: HVACAction,
         *, payload: dict[str, Any], target_temp: float | None = None, sequence: int | None = None,
     ) -> None:
-        """Apply the optimistic mode the cloud path already applies, so the card updates now; with a painted `sequence` only the put is recorded."""
         if sequence is not None:
             mark_homekit_put(self, payload=payload)
             self._accept_homekit_put(sequence)
@@ -1115,7 +1040,7 @@ class TadoClimate(TadoClimateBase):
         self._schedule_cloud_verification()
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        """Set new HVAC mode."""
+        """Set the HVAC mode, where HEAT and OFF write an overlay and AUTO removes it."""
         cancelled: dict[str, Any] | None = None
         tap_stamp = self._queued_tap_stamp()
         # Read before the AUTO below ends the entry: a change still owed is not in the card's data, so no guard may skip on it.
@@ -1129,7 +1054,6 @@ class TadoClimate(TadoClimateBase):
         try:
             # The API reports overlayType MANUAL for any overlay whatever its termination.
             skip_for_auto = hvac_mode == HVACMode.AUTO and self._overlay_type is not None
-            # Action Guard: skip if mode already matches current state
             if not skip_for_auto and ActionGuard.should_skip_hvac_mode(
                 hvac_mode, self._attr_hvac_mode,
                 optimistic_active=self._optimistic_sequence is not None or held_data_unconfirmed(self.coordinator, self._zone_id) or owed_before,
@@ -1190,7 +1114,6 @@ class TadoClimate(TadoClimateBase):
                     )
                     return
 
-                # Cloud fallback
                 termination = get_zone_overlay_termination(self.hass, self._zone_id, entry_id=self._entry_id)
                 new_hvac_action = self._calculate_hvac_action(target_temp=temp, hvac_mode=HVACMode.HEAT)
 
@@ -1261,7 +1184,6 @@ class TadoClimate(TadoClimateBase):
                     )
                     return
 
-                # Cloud fallback
                 termination = get_zone_overlay_termination(self.hass, self._zone_id, entry_id=self._entry_id)
                 await self._write_via_cloud(
                     power_on=False,
@@ -1290,7 +1212,7 @@ class TadoClimate(TadoClimateBase):
     async def async_set_timer(
         self, *, temperature: float, duration_minutes: int | None = None, overlay: str | None = None,
     ) -> bool:
-        """Set temperature with timer or overlay type."""
+        """Set the target with an overlay that ends after a duration or by the given termination type."""
         tap_stamp = self._queued_tap_stamp()
         cancelled = self._cancel_pending_write()
         # A timer never goes over HomeKit while the cloud is healthy; only a held write meets the reserve gate later, if its put fails.
@@ -1304,7 +1226,6 @@ class TadoClimate(TadoClimateBase):
                 self._restore_after_refusal(cancelled, tap_stamp)
                 raise
 
-        # Capture current state before overlay (state restoration)
         client = self.coordinator.api_client
 
         setting = {

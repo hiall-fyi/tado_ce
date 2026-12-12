@@ -1,11 +1,4 @@
-"""Tado CE water-heater platform: hot-water entity with timer + manual overlays.
-
-One entity per HOT_WATER zone. Operation modes: AUTO (follow Tado
-schedule), HEAT (timer / manual on), OFF (manual off). Temperature
-control is exposed conditionally: only on systems where Tado
-returns a `temperature.celsius` setting (most combi boilers
-don't, solar / store systems do).
-"""
+"""Water-heater platform: one hot-water entity per HOT_WATER zone with auto, heat and off modes."""
 
 from __future__ import annotations
 
@@ -43,9 +36,11 @@ from .ratelimit import async_check_bootstrap_reserve_or_raise as _check_bootstra
 from .water_heater_helpers import api_call_with_rollback_wh
 from .write_optimizer import ActionGuard, ResumeGuard, held_data_unconfirmed
 from .zone_entity import ZoneEntityMixin
+from .zone_entity_adder import start_zone_entity_adder
 from .zone_signals import zone_view
 
 if TYPE_CHECKING:
+    from homeassistant.helpers.entity import Entity
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
     from .coordinator import TadoConfigEntry, TadoDataUpdateCoordinator
@@ -54,13 +49,33 @@ _LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 1
 
-# Operation modes for hot water
-STATE_AUTO = "auto"  # Follow schedule (no overlay)
-STATE_HEAT = "heat"  # Timer or manual heating
+STATE_AUTO = "auto"
+STATE_HEAT = "heat"
 OPERATION_MODES = [STATE_AUTO, STATE_HEAT, STATE_OFF]
 _OPERATION_OVERLAY_TYPES = {STATE_AUTO: None, STATE_HEAT: "TIMER", STATE_OFF: "MANUAL"}
 # Resume (auto) writes no overlay, so it captures nothing.
 _OPERATION_CAPTURE_SOURCES = {STATE_HEAT: "set_timer", STATE_OFF: "manual_override"}
+
+
+def _build_water_heaters(
+    coordinator: TadoDataUpdateCoordinator, zones_info: list[Any] | None, zone_ids: frozenset[str] | None,
+) -> list[Entity]:
+    water_heaters: list[Entity] = []
+    if zones_info:
+        _LOGGER.debug("Water Heater: scanning %d zone(s)", len(zones_info))
+        for zone in zones_info:
+            zone_id = str(zone.get("id"))
+            if zone_ids is not None and zone_id not in zone_ids:
+                continue
+            zone_name = zone.get("name", f"Zone {zone_id}")
+
+            if zone.get("type") == "HOT_WATER":
+                _LOGGER.debug(
+                    "Water Heater: creating entity for zone %s (%s)",
+                    zone_id, zone_name,
+                )
+                water_heaters.append(TadoWaterHeater(coordinator, zone_id, zone_name, coordinator.home_id))
+    return water_heaters
 
 
 async def async_setup_entry(
@@ -72,24 +87,13 @@ async def async_setup_entry(
     _LOGGER.debug("Water Heater: setting up entities")
     coordinator = entry.runtime_data
     data_loader = coordinator.data_loader
-    home_id = coordinator.home_id
     zones_info = await hass.async_add_executor_job(data_loader.load_zones_info_file)
 
-    water_heaters = []
-
-    if zones_info:
-        _LOGGER.debug("Water Heater: scanning %d zone(s)", len(zones_info))
-        for zone in zones_info:
-            zone_id = str(zone.get("id"))
-            zone_name = zone.get("name", f"Zone {zone_id}")
-            zone_type = zone.get("type")
-
-            if zone_type == "HOT_WATER":
-                _LOGGER.debug(
-                    "Water Heater: creating entity for zone %s (%s)",
-                    zone_id, zone_name,
-                )
-                water_heaters.append(TadoWaterHeater(coordinator, zone_id, zone_name, home_id))
+    water_heaters = _build_water_heaters(coordinator, zones_info, None)
+    start_zone_entity_adder(
+        hass, entry, coordinator, async_add_entities,
+        lambda ids: _build_water_heaters(coordinator, data_loader.load_zones_info_file(), ids), "Water Heater", water_heaters,
+    )
 
     if water_heaters:
         async_add_entities(water_heaters, True)
@@ -101,7 +105,7 @@ async def async_setup_entry(
 
 
 class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEntity["TadoDataUpdateCoordinator"], WaterHeaterEntity, RestoreEntity):
-    """Tado CE Water Heater Entity."""
+    """Hot-water entity of one Tado zone, driven by timer and manual overlays."""
 
     _attr_has_entity_name = True
     _LOG_LABEL = "Water Heater"
@@ -131,7 +135,6 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         self._attr_native_target_temperature = None
         self._data_present = False
 
-        # Supported features - will be updated based on zone capabilities
         self._supports_temperature = False
         self._attr_supported_features = WaterHeaterEntityFeature.OPERATION_MODE
         self._attr_operation_list = OPERATION_MODES
@@ -139,20 +142,16 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         self._overlay_type = None
         self._entity_type = "water_heater"
 
-        # Optimistic update tracking
         self._optimistic_set_at: float | None = None
 
-        # Layer 2: Sequence number tracking
         self._optimistic_sequence: int | None = None
-        # Layer 3: Expected state confirmation
         self._expected_operation: str | None = None
         self._expected_temperature: float | None = None
 
     async def async_added_to_hass(self) -> None:
         """Restore the last-known target temperature across an HA restart."""
         await super().async_added_to_hass()
-        # No sensible universal default for a water heater, so leave None and
-        # let _resolve_on_temperature handle the fallback (last-known, caps.max).
+        # None is passed because a water heater has no universal default, so _resolve_on_temperature falls back to the last-known target and then the capability maximum.
         await self._async_restore_target(None)
 
     @property
@@ -164,7 +163,6 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         }
 
     def _extract_zone_data(self) -> dict[str, Any] | None:
-        """Return the cached zone data when available + ONLINE, else None."""
         coord_data = self.coordinator.data or {}
         zone_data: dict[str, Any] | None = get_zone_state(coord_data, self._zone_id)
         if not zone_data:
@@ -188,12 +186,7 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
     def _resolve_api_operation(
         self, overlay: dict[str, Any] | None, api_overlay_type: str | None, power: str | None,
     ) -> str:
-        """Determine API operation mode from overlay state.
-
-        Tado's `overlayType` only ever reports that an overlay exists
-        ("MANUAL"), not which termination it carries, so a power-ON overlay
-        of any termination (including a timer) reads STATE_HEAT here.
-        """
+        # The API reports overlayType MANUAL for any overlay whatever its termination, so a power-ON timer overlay reads as heat.
         if not overlay or api_overlay_type is None:
             return STATE_AUTO
         if api_overlay_type == "MANUAL":
@@ -228,8 +221,7 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
 
             api_target_temp = view.cloud_target
 
-            # The poll flag is only a cold-boot fallback; the feature set is
-            # driven by the capability so the slider shows before any poll.
+            # The poll flag is only a cold-boot fallback, the feature set follows the capability so the slider shows before any poll.
             if api_target_temp is not None:
                 self._supports_temperature = True
             self._attr_supported_features = (
@@ -263,8 +255,7 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
                 self._overlay_type = api_overlay_type
                 if api_target_temp is not None:
                     self._attr_native_target_temperature = api_target_temp
-                # OFF tank reports no target, so keep the last-known one rather
-                # than clobbering to None, else Heat later falls back to tank max.
+                # An OFF tank reports no target, so the last-known one is kept and Heat does not later fall back to the tank maximum.
                 observe_accepted(self, {
                     "_attr_current_operation": self._attr_current_operation,
                     "_overlay_type": self._overlay_type,
@@ -288,6 +279,7 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
             )
             self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.warning(
                 "Water Heater: %s update failed unexpectedly, entity "
                 "marked unavailable, will retry on next poll",
@@ -296,11 +288,9 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
             self._data_present = False
 
     async def _execute_operation_mode(self, operation_mode: str) -> bool:
-        """Execute a single attempt to set the operation mode via API."""
         client = self.coordinator.api_client
         if operation_mode == STATE_AUTO:
-            # A hot-water zone already on schedule has no overlay to clear, so
-            # the cloud call is a no-op; skip it to save quota.
+            # A hot-water zone already on schedule has no overlay to clear, so the cloud call is a no-op and is skipped to save quota.
             if ResumeGuard.should_skip_resume(self.coordinator, self._zone_id):
                 _LOGGER.debug(
                     "Water Heater: %s already on schedule, skipping redundant resume",
@@ -348,7 +338,6 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
 
         success = False
         try:
-            # The shared helper stamps the optimistic state, sends the write once and rolls back a failure.
             success = await api_call_with_rollback_wh(
                 self,
                 self._execute_operation_mode(operation_mode),
@@ -379,7 +368,6 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
             )
 
     def _get_timer_duration(self) -> int:
-        """Get configured timer duration in minutes (default 60)."""
         try:
             config_manager = self.coordinator.config_manager
             if config_manager:
@@ -391,12 +379,10 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
                 e,
             )
 
-        # Default to 60 minutes
         return 60
 
 
     async def _async_turn_off(self) -> bool:
-        """Set the zone overlay to power=OFF, returning success."""
         if not self._home_id:
             _LOGGER.warning(
                 "Water Heater: %s has no home_id configured, cannot "
@@ -419,7 +405,6 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         return bool(success)
 
     async def _async_set_timer(self, duration_minutes: int, temperature: float | None = None) -> bool:
-        """Set a timer overlay turning the zone on for `duration_minutes`."""
         if not self._home_id:
             _LOGGER.warning(
                 "Water Heater: %s has no home_id configured, cannot "
@@ -432,9 +417,7 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
 
         setting: dict[str, Any] = {"type": "HOT_WATER", "power": "ON"}
 
-        # Temperature-capable DHW zones (solar / store systems) require a target
-        # on an ON overlay; combi (ON/OFF-only) zones reject one. Gate on the
-        # authoritative capability, not the poll-derived flag.
+        # Temperature-capable zones need a target on an ON overlay and ON/OFF-only combi zones reject one, so the capability decides.
         if self._zone_can_set_temperature():
             setting["temperature"] = {"celsius": self._resolve_on_temperature(temperature)}
 
@@ -454,12 +437,7 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         return bool(success)
 
     def _zone_can_set_temperature(self) -> bool:
-        """Return whether this DHW zone's overlay accepts a target temperature.
-
-        Reads the authoritative `canSetTemperature` capability (survives OFF /
-        restart, unlike the poll-derived `_supports_temperature`), falling back
-        to that flag only while the capability cache is not yet populated.
-        """
+        # canSetTemperature survives OFF and a restart, unlike the poll-derived flag, which is only the fallback while the capability is missing.
         caps = (self.coordinator.data or {}).get("zone_capabilities") or {}
         zone_caps = caps.get(self._zone_id)
         if isinstance(zone_caps, dict) and "canSetTemperature" in zone_caps:
@@ -467,7 +445,6 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         return self._supports_temperature
 
     def _resolve_on_temperature(self, explicit: float | None) -> float:
-        """Pick the ON-overlay celsius: explicit, then last-known, then caps max, then 65."""
         if explicit is not None:
             return explicit
         if self._attr_native_target_temperature is not None:
@@ -480,10 +457,9 @@ class TadoWaterHeater(PerEntityAvailabilityMixin, ZoneEntityMixin, CoordinatorEn
         return float(self._attr_max_temp)
 
     async def async_set_timer(self, *, duration_minutes: int, temperature: float | None = None) -> bool:
-        """Public async method to set timer (for service calls)."""
+        """Start a hot-water timer overlay, at a target temperature when the zone supports one, rolling back on failure."""
         await _check_bootstrap_reserve_or_raise(self.hass, f"hot water {self._zone_name}", coordinator=self.coordinator)
 
-        # The shared helper captures state on success and triggers the refresh.
         target_temp = self._resolve_on_temperature(temperature) if self._zone_can_set_temperature() else None
         return await self._async_timer_result(
             api_call_with_rollback_wh(

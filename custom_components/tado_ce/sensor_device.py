@@ -107,8 +107,7 @@ class TadoBatterySensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataU
             zones_info = (self.coordinator.data or {}).get("zones_info")
             if zones_info:
                 for zone in zones_info:
-                    # `devices` can come back as null on a fresh zone, so
-                    # `or []` covers both null and missing-key cases.
+                    # `devices` can come back as null on a fresh zone, so `or []` is needed.
                     for device in zone.get("devices") or []:
                         if device.get("shortSerialNo") == self._device_serial:
                             raw_battery = device.get("batteryState", "unknown")
@@ -127,8 +126,7 @@ class TadoBatterySensor(PerEntityAvailabilityMixin, CoordinatorEntity["TadoDataU
 
                             self._data_present = True
                             return
-            # Device serial no longer present in the account: unavailable, and
-            # drop the last-known battery level so no stale value lingers.
+            # A serial no longer in the account goes unavailable and drops its last battery level.
             self._attr_native_value = None
             self._data_present = False
         except (KeyError, TypeError, AttributeError) as err:

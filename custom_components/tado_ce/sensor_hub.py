@@ -29,13 +29,11 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Cap history-list attributes to reduce recorder DB bloat.
-# Dashboards typically render only the last few entries.
+# Cap on history-list attribute entries, to limit recorder database growth.
 _ATTR_HISTORY_CAP = 10
 
 
 def _format_recent_calls(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Format recent call entries with local timestamps."""
     result = []
     for call in calls:
         call_copy = call.copy()
@@ -55,7 +53,6 @@ def _format_recent_calls(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _parse_call_time_range(
     all_calls: list[dict[str, Any]],
 ) -> tuple[str | None, str | None]:
-    """Parse oldest + newest timestamps from a newest-first list (oldest = [-1], newest = [0])."""
     try:
         oldest_ts = parse_iso_datetime(all_calls[-1]["timestamp"])
         oldest = dt_util.as_local(oldest_ts).strftime("%Y-%m-%d %H:%M:%S")
@@ -72,7 +69,6 @@ def _parse_call_time_range(
 
 
 def _calculate_calls_per_hour(all_calls: list[dict[str, Any]]) -> float | None:
-    """Calculate average API calls per hour over the last 24h."""
     try:
         now = dt_util.utcnow()
         cutoff = now - timedelta(hours=24)
@@ -91,7 +87,6 @@ def _calculate_calls_per_hour(all_calls: list[dict[str, Any]]) -> float | None:
 
 
 def _calculate_calls_today(history_data: dict[str, Any]) -> int | None:
-    """Calculate number of API calls made today."""
     try:
         today_str = dt_util.utcnow().strftime("%Y-%m-%d")
         return sum(1 for c in history_data.get(today_str, []) if is_quota_call(c))
@@ -105,7 +100,6 @@ def _calculate_calls_today(history_data: dict[str, Any]) -> int | None:
 
 
 def _find_most_called_endpoint(all_calls: list[dict[str, Any]]) -> str | None:
-    """Find the most frequently called API endpoint."""
     try:
         endpoint_counts: dict[str, int] = {}
         for call in all_calls:
@@ -137,7 +131,6 @@ class TadoHubSensor(CoordinatorEntity["TadoDataUpdateCoordinator"], SensorEntity
         self._attr_entity_category = get_entity_category(_meta)
         self._attr_device_info = get_hub_device_info(coordinator.home_id)
         self._attr_native_value = None
-        # Only override when registry says disabled (HA default is True)
         if not _meta.enabled_default:
             self._attr_entity_registry_enabled_default = False
 
@@ -161,7 +154,6 @@ class TadoHomeIdSensor(PerEntityAvailabilityMixin, TadoHubSensor):
     def update(self) -> None:
         """Update sensor state from coordinator data."""
         try:
-            # Use coordinator.home_id directly: always available, doesn't depend on config file
             home_id = self.coordinator.home_id
             if home_id:
                 self._attr_native_value = home_id
@@ -169,6 +161,7 @@ class TadoHomeIdSensor(PerEntityAvailabilityMixin, TadoHubSensor):
             else:
                 self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: home ID update failed, marking "
                 "unavailable until the next poll",
@@ -237,7 +230,6 @@ class TadoApiUsageSensor(PerEntityAvailabilityMixin, TadoHubSensor):
 
     @staticmethod
     def _parse_call_history(history_data: dict[str, Any] | None) -> list[dict[str, Any]]:
-        """Parse API call history from coordinator data into display format."""
         if not history_data or not isinstance(history_data, dict):
             return []
         all_calls: list[dict[str, Any]] = []
@@ -288,6 +280,7 @@ class TadoApiUsageSensor(PerEntityAvailabilityMixin, TadoHubSensor):
                 self._call_history = []
 
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.warning(
                 "Hub Sensor: API usage update failed unexpectedly, "
                 "marking unavailable until the next poll",
@@ -326,7 +319,6 @@ class TadoApiResetSensor(PerEntityAvailabilityMixin, TadoHubSensor):
 
     @staticmethod
     def _parse_local_timestamp(iso_str: str | None, label: str = "") -> str | None:
-        """Parse ISO timestamp to local formatted string, or None on failure."""
         if not iso_str:
             return None
         try:
@@ -341,7 +333,6 @@ class TadoApiResetSensor(PerEntityAvailabilityMixin, TadoHubSensor):
             return None
 
     def _update_next_poll(self, data: dict[str, Any]) -> None:
-        """Calculate and set next poll time from ratelimit data."""
         try:
             last_updated = data.get("last_updated")
             if not last_updated:
@@ -412,6 +403,7 @@ class TadoApiResetSensor(PerEntityAvailabilityMixin, TadoHubSensor):
             self._update_next_poll(data)
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the last values stay and the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: API reset update failed (%s), last "
                 "values retained, will retry on the next poll",
@@ -438,7 +430,6 @@ class TadoApiLimitSensor(PerEntityAvailabilityMixin, TadoHubSensor):
 
             extra_attrs: dict[str, Any] = {}
 
-            # Load recent API calls from history (last 100 calls only to avoid DB size issues)
             try:
                 history = (self.coordinator.data or {}).get("api_call_history")
                 if history:
@@ -498,6 +489,7 @@ class TadoApiLimitSensor(PerEntityAvailabilityMixin, TadoHubSensor):
 
             self._attr_extra_state_attributes = extra_attrs
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: API limit update failed, marking "
                 "unavailable until the next poll",
@@ -520,7 +512,6 @@ class TadoApiStatusSensor(TadoHubSensor):
     @property
     def icon(self) -> str:
         """Return the icon for the sensor."""
-        # The icon follows the raw status key, the state shows its display text.
         if self._raw_status == "ok":
             return "mdi:check-circle"
         if self._raw_status == "rate_limited":
@@ -553,12 +544,13 @@ class TadoApiStatusSensor(TadoHubSensor):
                     remaining_calls=self._remaining_calls,
                     total_calls=self._total_calls,
                     reset_time_human=self._reset_time,
-                    current_interval_minutes=None,  # Could get from config_manager if needed
+                    current_interval_minutes=None,
                 )
             else:
                 self._raw_status = None
                 self._attr_native_value = "unknown"
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: API status update failed, falling back "
                 "to 'error' state, will retry on the next poll",
@@ -584,6 +576,7 @@ class TadoTokenStatusSensor(TadoHubSensor):
             else:
                 self._attr_native_value = "missing"
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: token status update failed, falling "
                 "back to 'error' state, will retry on the next poll",
@@ -625,6 +618,7 @@ class TadoZoneCountSensor(PerEntityAvailabilityMixin, TadoHubSensor):
             else:
                 self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: zone count update failed, marking "
                 "unavailable until the next poll",
@@ -655,15 +649,13 @@ class TadoLastSyncSensor(PerEntityAvailabilityMixin, TadoHubSensor):
             else:
                 self._data_present = False
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: last sync update failed, marking "
                 "unavailable until the next poll",
                 exc_info=True,
             )
             self._data_present = False
-
-
-# ============ API Monitoring Sensors ============
 
 
 class TadoNextSyncSensor(PerEntityAvailabilityMixin, TadoHubSensor):
@@ -691,14 +683,12 @@ class TadoNextSyncSensor(PerEntityAvailabilityMixin, TadoHubSensor):
 
         @callback
         def _refresh_countdown(_now: Any) -> None:
-            """Recalculate countdown attribute periodically."""
             self._recalculate_countdown()
             self.async_write_ha_state()
 
         self.async_on_remove(async_track_time_interval(self.hass, _refresh_countdown, timedelta(seconds=30)))
 
     def _recalculate_countdown(self) -> None:
-        """Recalculate countdown from current native_value."""
         native = self._attr_native_value
         if not isinstance(native, datetime):
             self._countdown = None
@@ -754,6 +744,7 @@ class TadoNextSyncSensor(PerEntityAvailabilityMixin, TadoHubSensor):
                 self._data_present = False
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the last value stays and the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: next sync update failed (%s), last "
                 "value retained, will retry on the next poll",
@@ -794,7 +785,6 @@ class TadoPollingIntervalSensor(PerEntityAvailabilityMixin, TadoHubSensor):
         is_night_mode: bool,
         is_uniform_mode: bool,
     ) -> str:
-        """Determine the display source label for the polling interval."""
         if user_set_custom:
             if adaptive_interval and adaptive_interval > baseline_interval:
                 return "Adaptive (protecting quota)"
@@ -862,6 +852,7 @@ class TadoPollingIntervalSensor(PerEntityAvailabilityMixin, TadoHubSensor):
             )
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the last value stays and the next update retries.
             _LOGGER.debug(
                 "Hub Sensor: polling interval update failed (%s), "
                 "last value retained, will retry on the next poll",
@@ -937,6 +928,7 @@ class TadoApiHistorySensor(TadoHubSensor):
             self._most_called_endpoint = _find_most_called_endpoint(all_calls)
 
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the last values stay and the next update retries.
             _LOGGER.warning(
                 "Hub Sensor: call history update failed unexpectedly "
                 ", last values retained, will retry on the next poll",
@@ -967,7 +959,6 @@ class TadoApiBreakdownSensor(TadoHubSensor):
         }
 
     def _set_empty_breakdown(self) -> None:
-        """Set all breakdown attributes to empty state."""
         self._attr_native_value = "No data"
         self._breakdown_24h = {}
         self._breakdown_today = {}
@@ -977,7 +968,6 @@ class TadoApiBreakdownSensor(TadoHubSensor):
 
     @staticmethod
     def _count_by_type(calls: list[dict[str, Any]]) -> dict[str, int]:
-        """Count API calls by type_name."""
         breakdown: dict[str, int] = {}
         for call in calls:
             type_name = call.get("type_name", "unknown")
@@ -1031,6 +1021,7 @@ class TadoApiBreakdownSensor(TadoHubSensor):
             ]
 
         except Exception:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the last values stay and the next update retries.
             _LOGGER.warning(
                 "Hub Sensor: API call breakdown update failed "
                 "unexpectedly, last values retained, will retry on "
@@ -1064,7 +1055,6 @@ class TadoDataAgeSensor(PerEntityAvailabilityMixin, TadoHubSensor):
         self.async_on_remove(async_track_time_interval(self.hass, _tick_ages, timedelta(minutes=1)))
 
     def _refresh_ages(self) -> None:
-        """Recompute the zone-data age and the full-sync age from the coordinator clocks."""
         now = dt_util.utcnow()
         self._attr_native_value = self._age_minutes(self.coordinator.last_zone_fetch_ts(), now)
         self._attrs = {**self._attrs, "full_sync_age_minutes": self._age_minutes(self.coordinator.last_full_sync_ts(), now)}
@@ -1123,13 +1113,8 @@ class TadoDataAgeSensor(PerEntityAvailabilityMixin, TadoHubSensor):
             )
 
 
-# ===================================================================
-# HomeKit Savings Sensors: track API calls saved by local control
-# ===================================================================
-
-
 class TadoHomekitReadsSavedSensor(PerEntityAvailabilityMixin, TadoHubSensor):
-    """Sensor for HomeKit reads saved today."""
+    """Sensor for HomeKit reads saved since the last quota reset."""
 
     def __init__(self, coordinator: TadoDataUpdateCoordinator) -> None:
         super().__init__(coordinator, "sensor_homekit_reads_saved")
@@ -1144,7 +1129,7 @@ class TadoHomekitReadsSavedSensor(PerEntityAvailabilityMixin, TadoHubSensor):
 
 
 class TadoHomekitWritesSavedSensor(PerEntityAvailabilityMixin, TadoHubSensor):
-    """Sensor for HomeKit writes saved today."""
+    """Sensor for HomeKit writes saved since the last quota reset."""
 
     def __init__(self, coordinator: TadoDataUpdateCoordinator) -> None:
         super().__init__(coordinator, "sensor_homekit_writes_saved")

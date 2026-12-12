@@ -37,12 +37,11 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Smart comfort sensor thresholds
-_DEVIATION_ICON_THRESHOLD = 0.5  # °C: deviation above/below this changes icon
-_MIN_HEATING_RATE = 0.1  # °C/h: minimum meaningful heating rate for preheat calculation
-_MIN_COOLING_RATE = -0.1  # °C/h: minimum meaningful cooling rate
-_DEVIATION_ICON_COLD = -2  # °C: deviation below this shows "cold" icon
-_DEVIATION_ICON_HOT = 2  # °C: deviation above this shows "hot" icon
+_DEVIATION_ICON_THRESHOLD = 0.5  # °C
+_MIN_HEATING_RATE = 0.1  # °C/h
+_MIN_COOLING_RATE = -0.1  # °C/h
+_DEVIATION_ICON_COLD = -2  # °C
+_DEVIATION_ICON_HOT = 2  # °C
 
 
 class TadoScheduleDeviationSensor(TadoZoneSensor):
@@ -61,7 +60,6 @@ class TadoScheduleDeviationSensor(TadoZoneSensor):
         self._attr_entity_category = get_entity_category(_meta)
         self._attr_state_class = SensorStateClass.MEASUREMENT
 
-        # Attributes
         self._current_temp: float | None = None
         self._historical_avg: float | None = None
         self._sample_count: int = 0
@@ -93,7 +91,6 @@ class TadoScheduleDeviationSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -119,7 +116,6 @@ class TadoScheduleDeviationSensor(TadoZoneSensor):
                 self._data_present = False
                 return
 
-            # Get historical comparison
             comparison = manager.get_historical_comparison(
                 self._zone_id,
                 self._current_temp,
@@ -149,6 +145,7 @@ class TadoScheduleDeviationSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Smart Comfort Sensor: zone %s historical comparison "
                 "update failed (%s), marking unavailable until the "
@@ -172,7 +169,6 @@ class TadoNextScheduleTimeSensor(TadoZoneSensor):
         self._attr_unique_id = f"tado_ce_{coordinator.home_id}_{_meta.unique_id_suffix.format(zone_id=zone_id)}"
         self._attr_entity_category = get_entity_category(_meta)
 
-        # Attributes
         self._next_temp: float | None = None
         self._is_heating_on: bool = False
         self._is_tomorrow: bool = False
@@ -191,7 +187,6 @@ class TadoNextScheduleTimeSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -218,11 +213,9 @@ class TadoNextScheduleTimeSensor(TadoZoneSensor):
             self._is_heating_on = next_block.is_heating_on
             self._next_temp = next_block.target_temp
 
-            # Calculate minutes until
             time_diff = next_block.start_time - now
             self._minutes_until = int(time_diff.total_seconds() / 60)
 
-            # Format display value
             time_str = next_block.start_time.strftime("%H:%M")
             if self._is_tomorrow:
                 self._attr_native_value = f"Tomorrow {time_str}"
@@ -232,6 +225,7 @@ class TadoNextScheduleTimeSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Smart Comfort Sensor: zone %s next schedule time "
                 "update failed (%s), marking unavailable until the "
@@ -253,10 +247,8 @@ class TadoNextScheduleTempSensor(TadoZoneSensor):
         _meta = ENTITY_REGISTRY["sensor_next_sched_temp"]
         self._attr_translation_key = _meta.translation_key
         self._attr_unique_id = f"tado_ce_{coordinator.home_id}_{_meta.unique_id_suffix.format(zone_id=zone_id)}"
-        # No unit_of_measurement so we can show "OFF" as state
         self._attr_entity_category = get_entity_category(_meta)
 
-        # Attributes
         self._schedule_time: str | None = None
         self._is_heating_on: bool = False
         self._current_temp: float | None = None
@@ -272,7 +264,7 @@ class TadoNextScheduleTempSensor(TadoZoneSensor):
             "temperature_difference": self._temp_diff,
             **self._base_zone_attributes,
         }
-        # Add unit only when showing temperature
+        # The unit is added only for a temperature, so the state can also read OFF.
         if self._is_heating_on and isinstance(self._attr_native_value, (int, float)):
             attrs["unit_of_measurement"] = "°C"
         return attrs
@@ -291,7 +283,6 @@ class TadoNextScheduleTempSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -322,7 +313,6 @@ class TadoNextScheduleTempSensor(TadoZoneSensor):
                 self._current_temp = (sensor_data.get("insideTemperature") or {}).get("celsius")
 
             if not next_block.is_heating_on or next_block.target_temp is None:
-                # Heating OFF block - show "OFF" instead of unknown
                 self._attr_native_value = "OFF"
                 self._data_present = True
                 self._temp_diff = None
@@ -330,7 +320,6 @@ class TadoNextScheduleTempSensor(TadoZoneSensor):
 
             self._attr_native_value = next_block.target_temp
 
-            # Calculate temperature difference
             if self._current_temp is not None:
                 self._temp_diff = round(next_block.target_temp - self._current_temp, 1)
             else:
@@ -339,6 +328,7 @@ class TadoNextScheduleTempSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Smart Comfort Sensor: zone %s next schedule "
                 "temperature update failed (%s), marking unavailable "
@@ -362,7 +352,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         self._attr_unique_id = f"tado_ce_{coordinator.home_id}_{_meta.unique_id_suffix.format(zone_id=zone_id)}"
         self._attr_entity_category = get_entity_category(_meta)
 
-        # Attributes
         self._current_temp: float | None = None
         self._target_temp: float | None = None
         self._target_time: str | None = None
@@ -410,7 +399,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -425,7 +413,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         duration_minutes: int | None = None,
         heating_rate: float | None = None,
     ) -> None:
-        """Set sensor to a simple status state (no preheat calculation)."""
         self._attr_native_value = value
         self._data_present = True
         self._target_temp = target_temp
@@ -439,25 +426,23 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         self._is_cooling_prediction = False
 
     def _resolve_cycle_heating_rate(self) -> tuple[float | None, str | None]:
-        """Resolve heating rate and confidence from HeatingCycleCoordinator."""
         heating_cycle_coordinator = self.coordinator.heating_cycle_coordinator
         if not heating_cycle_coordinator:
             return None, None
         zone_data_cycle = heating_cycle_coordinator.get_zone_data(self._zone_id)
-        if not zone_data_cycle or zone_data_cycle.get("heating_rate") is None:
+        if not zone_data_cycle:
             return None, None
         rate = zone_data_cycle.get("heating_rate")
-        cycle_count = zone_data_cycle.get("cycle_count", 0)
-        if cycle_count >= 5:
+        real_cycle_count = zone_data_cycle.get("real_cycle_count", 0)
+        if real_cycle_count >= 5:
             confidence = "high"
-        elif cycle_count >= 3:
+        elif real_cycle_count >= 3:
             confidence = "medium"
         else:
             confidence = "low"
         return rate, confidence
 
     def _get_ufh_buffer(self) -> int:
-        """Get UFH buffer minutes from per-zone config (0 for radiator)."""
         zone_config_mgr = self.coordinator.zone_config_manager
         if not zone_config_mgr:
             return 0
@@ -470,11 +455,10 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         self,
         start_dt: datetime,
         minutes_needed: int,
-        heating_rate: float,
+        heating_rate: float | None,
         confidence: str,
         ufh_buffer: int,
     ) -> None:
-        """Apply preheat timing result to sensor state."""
         now = dt_util.now()
         self._is_tomorrow = start_dt.date() > now.date()
         time_str = start_dt.strftime("%H:%M")
@@ -493,7 +477,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         self._data_present = True
 
     def _check_active_cooling_preheat(self, zone_data: dict[str, Any]) -> bool:
-        """Check if active setpoint needs proactive cooling-based preheat (returns True if applied)."""
         from datetime import timedelta
 
         active_setting = zone_data.get("setting") or {}
@@ -521,24 +504,35 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         return True
 
     def _calculate_preheat_from_block(self, next_block: NextScheduleBlock, manager: SmartComfortManager) -> None:
-        """Calculate preheat timing from a schedule block with heating ON."""
         from datetime import timedelta
 
         ufh_buffer = self._get_ufh_buffer()
         cycle_heating_rate, cycle_confidence = self._resolve_cycle_heating_rate()
 
-        # Use HeatingCycleCoordinator data if available
-        if cycle_heating_rate is not None and cycle_heating_rate > _MIN_HEATING_RATE:
-            temp_diff = self._target_temp - self._current_temp  # type: ignore[operator]
-            minutes_needed = min(int((temp_diff / cycle_heating_rate) * 60) + ufh_buffer, 240)
+        # The Preheat Time estimate sets the minutes and the published rate when the zone has one, else the mean heating rate does.
+        cycle_coordinator = self.coordinator.heating_cycle_coordinator
+        estimate = (
+            cycle_coordinator.estimate_preheat_time(self._zone_id, self._current_temp, self._target_temp)
+            if cycle_coordinator
+            else None
+        )
+        has_rate = cycle_heating_rate is not None and cycle_heating_rate > _MIN_HEATING_RATE
+        if estimate is not None or has_rate:
+            if estimate is not None:
+                minutes_needed = min(int(estimate) + ufh_buffer, 240)
+                minutes_per_degree = (cycle_coordinator.get_zone_data(self._zone_id) or {}).get("minutes_per_degree")
+                if minutes_per_degree and minutes_per_degree > 0:
+                    cycle_heating_rate = round(60 / minutes_per_degree, 2)
+            else:
+                temp_diff = self._target_temp - self._current_temp  # type: ignore[operator]
+                minutes_needed = min(int((temp_diff / cycle_heating_rate) * 60) + ufh_buffer, 240)  # type: ignore[operator]
             recommended_start = next_block.start_time - timedelta(minutes=minutes_needed)
             self._apply_preheat_timing(
                 recommended_start, minutes_needed, cycle_heating_rate,
-                cycle_confidence, ufh_buffer,  # type: ignore[arg-type]
+                cycle_confidence or "low", ufh_buffer,
             )
             return
 
-        # Fallback to SmartComfortManager
         if self._target_temp is None:
             return
         advice = manager.get_preheat_advice(
@@ -554,7 +548,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
             )
             return
 
-        # Valid preheat recommendation, apply UFH buffer
         adjusted_duration = min(advice.estimated_duration_minutes + ufh_buffer, 240)
         adjusted_start = next_block.start_time - timedelta(minutes=adjusted_duration)
 
@@ -574,8 +567,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         self._data_present = True
 
     def _handle_schedule_block(self, next_block: NextScheduleBlock, manager: SmartComfortManager) -> None:
-        """Handle a schedule block: heating OFF, already at target, or preheat needed."""
-        # Next block is heating OFF
         if not next_block.is_heating_on or next_block.target_temp is None:
             now = dt_util.now()
             self._is_tomorrow = next_block.start_time.date() > now.date()
@@ -593,7 +584,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         time_str = next_block.start_time.strftime("%H:%M")
         self._target_time = f"Tomorrow {time_str}" if self._is_tomorrow else time_str
 
-        # Already at or above target
         if self._current_temp is not None and self._current_temp >= self._target_temp:
             cooling_info = self._check_cooling_prediction(
                 self._target_temp, next_block.start_time, dt_util.now(),
@@ -608,7 +598,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
             self._apply_cooling_preheat(cooling_info["crossover_dt"], dt_util.now())
             return
 
-        # Need to preheat
         self._calculate_preheat_from_block(next_block, manager)
 
     @callback
@@ -635,7 +624,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
                 self._data_present = False
                 return
 
-            # Suppress preheat when home is in AWAY mode
             resolved = resolve_home_presence(self.coordinator.data, self.coordinator.last_zone_fetch_ts())
             if resolved and resolved[0] != "HOME":
                 self._set_simple_status(
@@ -644,11 +632,9 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
                 )
                 return
 
-            # Check cooling prediction against CURRENT active target
             if self._check_active_cooling_preheat(zone_data):
                 return
 
-            # Get next schedule change
             _dl = self.coordinator.data_loader
             next_block = get_next_schedule_change(self._zone_id, data_loader=_dl)
 
@@ -662,6 +648,7 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
             self._handle_schedule_block(next_block, manager)
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Smart Comfort Sensor: zone %s preheat advisor update "
                 "failed (%s), marking unavailable until the next poll",
@@ -669,7 +656,7 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
             )
             self._data_present = False
         finally:
-            # (read by TadoPreheatNowSensor and AdaptivePreheatManager)
+            # Published for TadoPreheatNowSensor and AdaptivePreheatManager, which read it.
             if self._data_present:
                 self.coordinator.publish_entity_data(
                     self._zone_id,
@@ -694,12 +681,7 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
 
 
     def _apply_cooling_preheat(self, crossover_dt: datetime, now: datetime) -> None:
-        """Apply cooling-based preheat timing (inertia + UFH buffer before crossover).
-
-        A usable heating rate is required as a gate (without one, only the
-        crossover warning is shown), but the preheat buffer itself is
-        inertia_minutes + UFH buffer; the heating rate is not part of the math.
-        """
+        """A usable heating rate gates the preheat, but the buffer is inertia plus UFH buffer and does not use the rate."""
         from datetime import timedelta
 
         heating_rate = None
@@ -720,7 +702,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
                 heating_rate = manager.get_heating_rate(self._zone_id)
 
         if heating_rate is None or heating_rate <= _MIN_HEATING_RATE:
-            # No heating rate: show crossover warning only
             self._attr_native_value = crossover_dt.strftime("%H:%M")
             self._data_present = True
             self._duration_minutes = None
@@ -733,7 +714,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
             )
             return
 
-        # Calculate preheat duration (inertia + UFH buffer)
         ufh_buffer = 0
         zone_config_mgr = self.coordinator.zone_config_manager
         if zone_config_mgr:
@@ -767,7 +747,6 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
         deadline: datetime,
         now: datetime,
     ) -> dict[str, Any] | None:
-        """Check if cooling rate predicts temperature will cross target before deadline."""
         from datetime import timedelta
 
         manager = self.coordinator.smart_comfort_manager
@@ -776,11 +755,10 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
 
         cooling_rate = manager.get_cooling_rate(self._zone_id)
 
-        # No data or stable temperature
         if cooling_rate is None or cooling_rate >= _MIN_COOLING_RATE:
             return None
 
-        # Clamp extreme rates (°C/h floor, matches calculations.COOLING_RATE_MIN)
+        # Floor of -5 °C/h, the same as calculations.COOLING_RATE_MIN.
         cooling_rate = max(cooling_rate, -5.0)
 
         if self._current_temp is None:
@@ -794,12 +772,10 @@ class TadoPreheatAdvisorSensor(TadoZoneSensor):
 
         crossover_dt = now + timedelta(hours=hours_to_crossover)
 
-        # 30-minute buffer: if crossover is well after deadline, no concern
         schedule_deadline = deadline + timedelta(minutes=30)
         if crossover_dt > schedule_deadline:
             return None
 
-        # Cooling prediction is relevant
         self._cooling_rate = cooling_rate
         self._predicted_crossover_time = crossover_dt.strftime("%H:%M")
         self._is_cooling_prediction = True
@@ -826,7 +802,6 @@ class TadoSmartComfortTargetSensor(TadoZoneSensor):
         self._attr_entity_category = get_entity_category(_meta)
         self._attr_state_class = SensorStateClass.MEASUREMENT
 
-        # Attributes
         self._current_temp: float | None = None
         self._outdoor_temp: float | None = None
         self._humidity: float | None = None
@@ -851,14 +826,13 @@ class TadoSmartComfortTargetSensor(TadoZoneSensor):
         if self._deviation is None:
             return "mdi:thermometer-auto"
         if self._deviation < _DEVIATION_ICON_COLD:
-            return "mdi:thermometer-low"  # Too cold
+            return "mdi:thermometer-low"
         if self._deviation > _DEVIATION_ICON_HOT:
-            return "mdi:thermometer-high"  # Too hot
-        return "mdi:thermometer-check"  # Comfortable
+            return "mdi:thermometer-high"
+        return "mdi:thermometer-check"
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Handle updated data from the coordinator."""
         self.update()
         self.async_write_ha_state()
 
@@ -870,13 +844,11 @@ class TadoSmartComfortTargetSensor(TadoZoneSensor):
                 self._data_present = False
                 return
 
-            # Get config_manager from coordinator (real-time config access)
             config_manager = self.coordinator.config_manager
             if not config_manager:
                 self._data_present = False
                 return
 
-            # Get zone data
             zone_data = self._get_zone_data()
             if not zone_data:
                 self._data_present = False
@@ -886,15 +858,12 @@ class TadoSmartComfortTargetSensor(TadoZoneSensor):
             inside_temp = sensor_data.get("insideTemperature") or {}
             self._current_temp = inside_temp.get("celsius")
 
-            # Get humidity
             humidity_data = sensor_data.get("humidity") or {}
             self._humidity = humidity_data.get("percentage")
 
-            # Get outdoor temperature
             outdoor_entity = config_manager.get_outdoor_temp_entity()
             self._outdoor_temp = _get_outdoor_temp(self.hass, outdoor_entity, config_manager.get_use_feels_like())
 
-            # Calculate comfort target using ASHRAE 55 or seasonal fallback
             comfort_target = self._calculate_comfort_target()
 
             if comfort_target is None:
@@ -904,7 +873,6 @@ class TadoSmartComfortTargetSensor(TadoZoneSensor):
             # Round to 0.5°C (Tado's precision)
             comfort_target = round(comfort_target * 2) / 2
 
-            # Calculate deviation from comfort
             if self._current_temp is not None:
                 self._deviation = round(self._current_temp - comfort_target, 1)
             else:
@@ -914,6 +882,7 @@ class TadoSmartComfortTargetSensor(TadoZoneSensor):
             self._data_present = True
 
         except Exception as e:
+            # Broad on purpose: one entity failing must not make the other entities of the platform unavailable, the next update retries.
             _LOGGER.debug(
                 "Smart Comfort Sensor: zone %s comfort target update "
                 "failed (%s), marking unavailable until the next poll",
@@ -922,19 +891,15 @@ class TadoSmartComfortTargetSensor(TadoZoneSensor):
             self._data_present = False
 
     def _calculate_comfort_target(self) -> float | None:
-        """Calculate comfort target using ASHRAE 55 or seasonal fallback."""
-        # Method 1: ASHRAE 55 Adaptive Comfort Model (if outdoor temp available)
         if self._outdoor_temp is not None:
             self._comfort_model = "adaptive"
             return calculate_ashrae_comfort_temp(self._outdoor_temp)
 
-        # Method 2: Seasonal fallback based on latitude
         self._comfort_model = "seasonal"
         return self._get_seasonal_comfort_target()
 
     def _get_seasonal_comfort_target(self) -> float:
-        """Get comfort target based on season and latitude."""
-        latitude = 51.5  # Default to London
+        latitude = 51.5  # London
         if self.hass and hasattr(self.hass.config, "latitude"):
             latitude = self.hass.config.latitude or 51.5
 
